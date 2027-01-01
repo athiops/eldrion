@@ -39,8 +39,8 @@ async def cmo_dashboard(principal: Owner) -> dict[str, Any]:
 
 
 @router.get("/cro-dashboard")
-async def cro_dashboard(principal: Owner) -> dict[str, Any]:
-    return await service.cro_dashboard(principal.tenant_id)
+async def cro_dashboard(principal: Owner, include_simulated: bool = Query(False)) -> dict[str, Any]:
+    return await service.cro_dashboard(principal.tenant_id, include_simulated=include_simulated)
 
 
 @router.get("/markets")
@@ -94,8 +94,12 @@ async def create_offer(body: OfferCreate, principal: Owner) -> dict[str, Any]:
 
 
 @router.get("/pipeline")
-async def list_pipeline(principal: Owner, stage: str | None = Query(None)) -> list[dict[str, Any]]:
-    return await service.list_pipeline(principal.tenant_id, stage=stage)
+async def list_pipeline(
+    principal: Owner,
+    stage: str | None = Query(None),
+    include_simulated: bool = Query(False),
+) -> list[dict[str, Any]]:
+    return await service.list_pipeline(principal.tenant_id, stage=stage, include_simulated=include_simulated)
 
 
 @router.post("/pipeline", status_code=201)

@@ -322,6 +322,20 @@ async def create_offer(tenant_id: UUID, data: dict[str, Any]) -> dict[str, Any]:
     hours = float(row["delivery_hours_est"])
     margin_usd = price - cost
     margin_pct = round((margin_usd / price) * 100.0, 1) if price > 0 else 0.0
+    await log_activity(
+        tenant_id,
+        actor_type="user",
+        actor_id=None,
+        action="growth.offer.created",
+        entity_type="growth_offer",
+        entity_id=row["id"],
+        details={
+            "name": row["name"],
+            "price_usd": price,
+            "estimated_cost_usd": cost,
+            "gross_margin_pct": margin_pct,
+        },
+    )
     return {
         **dict(row),
         "gross_margin_usd": round(margin_usd, 2),
@@ -331,7 +345,12 @@ async def create_offer(tenant_id: UUID, data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def list_pipeline(tenant_id: UUID, *, stage: str | None = None) -> list[dict[str, Any]]:
+async def list_pipeline(
+    tenant_id: UUID,
+    *,
+    stage: str | None = None,
+    include_simulated: bool = False,
+) -> list[dict[str, Any]]:
     await exec_service._require_company_tenant(tenant_id)
     rows = await db.fetch(
         """
@@ -341,12 +360,15 @@ async def list_pipeline(tenant_id: UUID, *, stage: str | None = None) -> list[di
         LEFT JOIN growth_companies co ON co.tenant_id = p.tenant_id AND co.id = p.company_id
         LEFT JOIN growth_contacts ct ON ct.tenant_id = p.tenant_id AND ct.id = p.contact_id
         LEFT JOIN growth_markets m ON m.tenant_id = p.tenant_id AND m.id = p.market_id
-        WHERE p.tenant_id = $1 AND ($2::text IS NULL OR p.stage = $2)
+        WHERE p.tenant_id = $1
+          AND ($2::text IS NULL OR p.stage = $2)
+          AND ($3::boolean OR p.is_simulated = false)
         ORDER BY (p.fit_score + p.demand_score + p.budget_score + p.signal_score) DESC, p.created_at DESC
         LIMIT 200
         """,
         tenant_id,
         stage,
+        include_simulated,
     )
     return [dict(r) for r in rows]
 
@@ -519,13 +541,14 @@ async def submit_outreach_for_approval(tenant_id: UUID, user_id: UUID, draft_id:
         tenant_id,
     )
     category = "external_comms"
+    prefix = "[SIMULATED] " if draft.get("is_simulated") else ""
     decision = await exec_service.create_decision(
         tenant_id,
         user_id,
         {
             "requesting_executive_id": cro_id,
             "category": category,
-            "title": f"Approve {draft['channel']}: {draft['subject'][:160]}",
+            "title": f"{prefix}Approve {draft['channel']}: {draft['subject'][:145]}",
             "summary": draft["body_text"][:1000],
             "justification": "External outreach/proposal requires explicit founder approval.",
             "evidence_refs": [f"outreach:{draft['id']}"],
@@ -777,6 +800,12 @@ async def list_retention(tenant_id: UUID, *, include_simulated: bool = False) ->
 
 async def create_retention(tenant_id: UUID, data: dict[str, Any]) -> dict[str, Any]:
     await exec_service._require_company_tenant(tenant_id)
+    is_sim = bool(data.get("is_simulated", False))
+    evidence = (data.get("evidence_ref") or "").strip()
+    if not is_sim and not evidence:
+        raise BadRequest(
+            "Non-simulated customer retention records require verifiable contract/payment evidence_ref."
+        )
     try:
         row = await db.fetchrow(
             """
@@ -796,13 +825,22 @@ async def create_retention(tenant_id: UUID, data: dict[str, Any]) -> dict[str, A
             data["health_status"],
             data.get("risk_reason", ""),
             data.get("expansion_note", ""),
-            data.get("evidence_ref", ""),
-            bool(data.get("is_simulated", False)),
+            evidence,
+            is_sim,
         )
     except UniqueViolationError as exc:
         raise Conflict("Retention record already exists for this company.") from exc
     except ForeignKeyViolationError as exc:
         raise BadRequest("Company or offer not found in this workspace.") from exc
+    await log_activity(
+        tenant_id,
+        actor_type="user",
+        actor_id=None,
+        action="growth.retention.created",
+        entity_type="retention_account",
+        entity_id=row["id"],
+        details={"is_simulated": is_sim, "health_status": row["health_status"]},
+    )
     return dict(row)
 
 
@@ -824,6 +862,15 @@ async def update_retention(tenant_id: UUID, retention_id: UUID, patch: dict[str,
         )
     if row is None:
         raise NotFound("Retention account not found.")
+    await log_activity(
+        tenant_id,
+        actor_type="user",
+        actor_id=None,
+        action="growth.retention.updated",
+        entity_type="retention_account",
+        entity_id=retention_id,
+        details={"health_status": row["health_status"]},
+    )
     return dict(row)
 
 
@@ -932,12 +979,12 @@ async def cmo_dashboard(tenant_id: UUID) -> dict[str, Any]:
     }
 
 
-async def cro_dashboard(tenant_id: UUID) -> dict[str, Any]:
+async def cro_dashboard(tenant_id: UUID, *, include_simulated: bool = False) -> dict[str, Any]:
     """CRO view: qualified prospects, pipeline funnel, revenue separation & top founder actions."""
     await exec_service._require_company_tenant(tenant_id)
-    pipeline = await list_pipeline(tenant_id)
+    pipeline = await list_pipeline(tenant_id, include_simulated=include_simulated)
     contacts = await list_contacts(tenant_id)
-    rev = await revenue_summary(tenant_id)
+    rev = await revenue_summary(tenant_id, include_simulated=include_simulated)
     stage_counts: dict[str, int] = {}
     pipeline_value = 0.0
     for p in pipeline:

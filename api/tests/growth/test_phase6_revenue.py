@@ -149,7 +149,50 @@ async def test_phase6_profitability_retention_actual_vs_simulated_and_hiver_work
     incl_sim = (await client.get("/api/growth/revenue/summary?include_simulated=true")).json()
     assert incl_sim["booked_usd"] == 99000.0
 
-    # 4. Retention & renewal tracking (marked simulated so we never claim real paying customers!).
+    # 4. Retention & renewal tracking: non-simulated MUST require evidence_ref (R2 fix)!
+    bad_ret = await client.post(
+        "/api/growth/retention",
+        json={
+            "company_id": hiver["id"],
+            "contract_value_usd": 6000,
+            "is_simulated": False,
+        },
+    )
+    assert bad_ret.status_code == 400
+
+    # Simulated pipeline item MUST be excluded from cro-dashboard by default (R1 fix)!
+    await client.post(
+        "/api/growth/pipeline",
+        json={
+            "title": "SIMULATED Deal",
+            "stage": "qualified_lead",
+            "evidence_summary": "Demo fixture only",
+            "estimated_value_usd": 50000,
+            "is_simulated": True,
+        },
+    )
+    cro_actual = (await client.get("/api/growth/cro-dashboard")).json()
+    assert cro_actual["pipeline_value_usd"] == 6000.0
+    cro_all = (await client.get("/api/growth/cro-dashboard?include_simulated=true")).json()
+    assert cro_all["pipeline_value_usd"] == 56000.0
+
+    # Simulated outreach approval title MUST be prefixed [SIMULATED] (R4 fix)!
+    sim_draft = (
+        await client.post(
+            "/api/growth/outreach",
+            json={
+                "channel": "email",
+                "subject": "Demo outreach",
+                "body_text": "Simulated outreach test body.",
+                "is_simulated": True,
+            },
+        )
+    ).json()
+    sim_sub = (await client.post(f"/api/growth/outreach/{sim_draft['id']}/submit-approval")).json()
+    dec_title = await db.fetchval("SELECT title FROM exec_decisions WHERE id = $1", UUID(sim_sub["decision_id"]))
+    assert dec_title.startswith("[SIMULATED] ")
+
+    # Retention marked simulated so we never claim real paying customers!
     soon = (date.today() + timedelta(days=10)).isoformat()
     ret = (
         await client.post(
