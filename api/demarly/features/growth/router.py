@@ -1,0 +1,143 @@
+"""REST routes for Eldrion Growth, Market Intelligence & Revenue Pipeline (`/api/growth/*`)."""
+
+from __future__ import annotations
+
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query
+
+from demarly.auth import Principal, current_principal
+
+from . import service
+from .schemas import (
+    CompanyCreate,
+    CompetitorCreate,
+    ContactCreate,
+    MarketCreate,
+    OfferCreate,
+    OutreachCreate,
+    PipelineCreate,
+    PipelinePatch,
+    RevenueEntryCreate,
+)
+
+router = APIRouter(prefix="/growth", tags=["growth"])
+Owner = Annotated[Principal, Depends(current_principal)]
+
+
+@router.post("/bootstrap")
+async def bootstrap(principal: Owner) -> list[dict[str, Any]]:
+    return await service.bootstrap_growth_workforce(principal.tenant_id, principal.user_id)
+
+
+@router.get("/cmo-dashboard")
+async def cmo_dashboard(principal: Owner) -> dict[str, Any]:
+    return await service.cmo_dashboard(principal.tenant_id)
+
+
+@router.get("/cro-dashboard")
+async def cro_dashboard(principal: Owner) -> dict[str, Any]:
+    return await service.cro_dashboard(principal.tenant_id)
+
+
+@router.get("/markets")
+async def list_markets(principal: Owner) -> list[dict[str, Any]]:
+    return await service.list_markets(principal.tenant_id)
+
+
+@router.post("/markets", status_code=201)
+async def create_market(body: MarketCreate, principal: Owner) -> dict[str, Any]:
+    return await service.create_market(principal.tenant_id, principal.user_id, body.model_dump())
+
+
+@router.get("/competitors")
+async def list_competitors(principal: Owner) -> list[dict[str, Any]]:
+    return await service.list_competitors(principal.tenant_id)
+
+
+@router.post("/competitors", status_code=201)
+async def create_competitor(body: CompetitorCreate, principal: Owner) -> dict[str, Any]:
+    return await service.create_competitor(principal.tenant_id, body.model_dump())
+
+
+@router.get("/companies")
+async def list_companies(principal: Owner) -> list[dict[str, Any]]:
+    return await service.list_companies(principal.tenant_id)
+
+
+@router.post("/companies", status_code=201)
+async def create_company(body: CompanyCreate, principal: Owner) -> dict[str, Any]:
+    return await service.create_company(principal.tenant_id, principal.user_id, body.model_dump())
+
+
+@router.get("/contacts")
+async def list_contacts(principal: Owner) -> list[dict[str, Any]]:
+    return await service.list_contacts(principal.tenant_id)
+
+
+@router.post("/contacts", status_code=201)
+async def create_contact(body: ContactCreate, principal: Owner) -> dict[str, Any]:
+    return await service.create_contact(principal.tenant_id, body.model_dump())
+
+
+@router.get("/offers")
+async def list_offers(principal: Owner) -> list[dict[str, Any]]:
+    return await service.list_offers(principal.tenant_id)
+
+
+@router.post("/offers", status_code=201)
+async def create_offer(body: OfferCreate, principal: Owner) -> dict[str, Any]:
+    return await service.create_offer(principal.tenant_id, body.model_dump())
+
+
+@router.get("/pipeline")
+async def list_pipeline(principal: Owner, stage: str | None = Query(None)) -> list[dict[str, Any]]:
+    return await service.list_pipeline(principal.tenant_id, stage=stage)
+
+
+@router.post("/pipeline", status_code=201)
+async def create_pipeline(body: PipelineCreate, principal: Owner) -> dict[str, Any]:
+    return await service.create_pipeline_item(principal.tenant_id, principal.user_id, body.model_dump())
+
+
+@router.patch("/pipeline/{item_id}")
+async def update_pipeline(item_id: UUID, body: PipelinePatch, principal: Owner) -> dict[str, Any]:
+    return await service.update_pipeline_item(
+        principal.tenant_id, principal.user_id, item_id, body.model_dump(exclude_unset=True)
+    )
+
+
+@router.get("/outreach")
+async def list_outreach(principal: Owner) -> list[dict[str, Any]]:
+    return await service.list_outreach(principal.tenant_id)
+
+
+@router.post("/outreach", status_code=201)
+async def create_outreach(body: OutreachCreate, principal: Owner) -> dict[str, Any]:
+    return await service.create_outreach_draft(principal.tenant_id, principal.user_id, body.model_dump())
+
+
+@router.post("/outreach/{draft_id}/submit-approval")
+async def submit_outreach(draft_id: UUID, principal: Owner) -> dict[str, Any]:
+    return await service.submit_outreach_for_approval(principal.tenant_id, principal.user_id, draft_id)
+
+
+@router.post("/outreach/{draft_id}/send")
+async def send_outreach(draft_id: UUID, principal: Owner) -> dict[str, Any]:
+    return await service.send_outreach(principal.tenant_id, principal.user_id, draft_id)
+
+
+@router.get("/revenue")
+async def list_revenue(principal: Owner) -> list[dict[str, Any]]:
+    return await service.list_revenue_entries(principal.tenant_id)
+
+
+@router.get("/revenue/summary")
+async def revenue_summary(principal: Owner) -> dict[str, Any]:
+    return await service.revenue_summary(principal.tenant_id)
+
+
+@router.post("/revenue", status_code=201)
+async def create_revenue(body: RevenueEntryCreate, principal: Owner) -> dict[str, Any]:
+    return await service.create_revenue_entry(principal.tenant_id, principal.user_id, body.model_dump())
