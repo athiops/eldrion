@@ -11,7 +11,7 @@ export function manualDeliveryNotice(
   const manual = agent?.delivery_mode ? agent.delivery_mode === "checks_when_asked" : handoff.wake === "none";
   if (!manual) return null;
   return {
-    text: `${name} won't see this until you open ${name} and tell it to check its Demarly inbox.`,
+    text: `${name} won't see this until you open ${name} and tell it to check its Eldrion inbox.`,
     setupHref: agent && resolveProduct(agent) === "grok_bot"
       ? `/agents/new?agent=grok_bot&reconnect=${encodeURIComponent(agent.id)}`
       : null,

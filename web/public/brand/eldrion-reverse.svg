@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 56" role="img" aria-label="Eldrion">
+  <title>Eldrion</title>
+  <rect x="2" y="6" width="44" height="44" rx="10" fill="#181a1f" stroke="#94a3b8" stroke-width="2" />
+  <path d="M16 17h18v5H21v5h11v5H21v6h13v5H16V17z" fill="#e2e8f0" />
+  <text x="58" y="38" fill="#f1f5f9" font-family="system-ui, -apple-system, sans-serif" font-size="28" font-weight="600" letter-spacing="0.06em">ELDRION</text>
+</svg>

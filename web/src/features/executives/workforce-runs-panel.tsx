@@ -185,7 +185,7 @@ export function WorkforceRunsPanel() {
           <div className="flex items-center gap-2">
             <Bot className="size-4 text-muted-foreground" aria-hidden="true" />
             <div>
-              <PanelTitle>AI Workforce (Demarly Agent Roster)</PanelTitle>
+              <PanelTitle>AI Workforce (Agent Roster)</PanelTitle>
               <PanelDescription>Live agent availability, adapter types, open handoffs, and assigned departments.</PanelDescription>
             </div>
           </div>

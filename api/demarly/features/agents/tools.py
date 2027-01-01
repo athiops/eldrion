@@ -8,7 +8,7 @@ from .connect_schemas import ConfirmScheduleArgs, ConfirmWakeArgs, RegisterArgs,
 @mcp_tool(
     name="demarly_register",
     scope=None,
-    title="Register with Demarly",
+    title="Register with Eldrion",
     description=(
         "Register this agent on the owner-authorized setup link. Optionally report a display name. "
         "Returns the stable agent_public_id to use as the agent filter in handoff_inbox."
@@ -54,7 +54,7 @@ async def demarly_confirm_schedule(ctx: McpContext, args: ConfirmScheduleArgs) -
     description=(
         "For this Grok Bot's schedule_id, privately send webhook={url,key} from your webhook routine, or "
         "webhook=null if you cannot read both values. Report once. Keep the schedule running and never put "
-        "the credentials in a chat reply. Demarly independently tests the webhook."
+        "the credentials in a chat reply. Eldrion independently tests the webhook."
     ),
     read_only=False,
 )

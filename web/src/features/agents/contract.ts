@@ -75,15 +75,15 @@ export const ADAPTER_LABEL: Record<AdapterType, string> = {
   runs_http: "Runs API",
   openclaw_gateway: "OpenClaw gateway",
   bridge: "Local bridge",
-  boat_managed: "Demarly-run computer",
+  boat_managed: "Eldrion-run computer",
 };
 
 export const ADAPTER_LINE: Record<AdapterType, string> = {
-  mailbox: "Handoffs wait in an inbox; the agent picks them up through the Demarly connection.",
-  runs_http: "Demarly calls the agent's runs API and follows its progress.",
-  openclaw_gateway: "Demarly talks to an OpenClaw gateway directly.",
+  mailbox: "Handoffs wait in an inbox; the agent picks them up through the Eldrion connection.",
+  runs_http: "Eldrion calls the agent's runs API and follows its progress.",
+  openclaw_gateway: "Eldrion talks to an OpenClaw gateway directly.",
   bridge: "A small program on your machine runs the work and reports back.",
-  boat_managed: "Demarly runs this agent on a dedicated computer that stays on.",
+  boat_managed: "Eldrion runs this agent on a dedicated computer that stays on.",
 };
 
 export interface KindInfo {
@@ -151,7 +151,7 @@ export function kindAvailability(info: KindInfo, adapters: AdapterInfo[] | undef
 /** Capability flags as plain words, so nobody has to guess what an adapter cannot do. */
 export function capabilityWords(caps: AdapterCapabilities | null): { label: string; value: "yes" | "no" | "unknown"; note: string }[] {
   const rows: { key: keyof AdapterCapabilities; label: string; yes: string; no: string }[] = [
-    { key: "can_wake", label: "can be woken", yes: "Demarly can ask it to check for work.", no: "It only sees a handoff when it next checks its inbox." },
+    { key: "can_wake", label: "can be woken", yes: "Eldrion can ask it to check for work.", no: "It only sees a handoff when it next checks its inbox." },
     { key: "can_stream", label: "shows live progress", yes: "You see progress as it works.", no: "You see the result when it finishes." },
     { key: "can_cancel", label: "can be stopped", yes: "Stopping a handoff stops the agent.", no: "Stopping only withdraws the handoff. The agent may keep working." },
     { key: "reports_cost", label: "reports cost", yes: "Usage and cost are recorded per handoff.", no: "Cost is not known." },

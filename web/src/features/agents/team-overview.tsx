@@ -23,7 +23,7 @@ export function FirstAgent({ orchestrator, onOpen, onCreate }: {
             <AgentLogo {...orchestrator} size={48} />
             <span className="min-w-0">
               <strong className="block truncate">{orchestrator.name}</strong>
-              <span className="text-caption text-muted-foreground">Demarly orchestrator</span>
+              <span className="text-caption text-muted-foreground">Eldrion orchestrator</span>
             </span>
           </button>
           <span className="h-12 border-l border-control" aria-hidden="true" />

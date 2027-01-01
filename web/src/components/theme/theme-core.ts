@@ -5,7 +5,8 @@
 // values: "dark", "light" and "system" (follow prefers-color-scheme). Dark is the default
 // when nothing is stored and when storage is unavailable.
 
-export const THEME_STORAGE_KEY = "demarly-theme";
+export const THEME_STORAGE_KEY = "eldrion-theme";
+export const LEGACY_THEME_STORAGE_KEY = "demarly-theme";
 export const THEME_ATTRIBUTE = "data-theme";
 
 export type Theme = "dark" | "light";
@@ -38,7 +39,8 @@ type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 /** Reads the stored preference. Private windows and blocked storage throw: treat as unset. */
 export function readPreference(storage: StorageLike | null | undefined): ThemePreference {
   try {
-    return parsePreference(storage?.getItem(THEME_STORAGE_KEY));
+    const raw = storage?.getItem(THEME_STORAGE_KEY) ?? storage?.getItem(LEGACY_THEME_STORAGE_KEY);
+    return parsePreference(raw);
   } catch {
     return DEFAULT_PREFERENCE;
   }
@@ -84,7 +86,9 @@ export function scriptString(value: string): string {
 
 export const THEME_SCRIPT = `(function(){try{var d=document.documentElement,k=${scriptString(
   THEME_STORAGE_KEY,
-)},p=null;try{p=localStorage.getItem(k)}catch(e){}if(p!=="dark"&&p!=="light"&&p!=="system")p=${scriptString(
+)},lk=${scriptString(
+  LEGACY_THEME_STORAGE_KEY,
+)},p=null;try{p=localStorage.getItem(k)||localStorage.getItem(lk)}catch(e){}if(p!=="dark"&&p!=="light"&&p!=="system")p=${scriptString(
   DEFAULT_PREFERENCE,
 )};var t=p;if(p==="system"){t=window.matchMedia&&!window.matchMedia("(prefers-color-scheme: dark)").matches?"light":"dark"}d.setAttribute(${scriptString(
   THEME_ATTRIBUTE,

@@ -44,9 +44,9 @@ export function StopButton({
         title={`Stop ${handoff.display_id}?`}
         description={
           withdraw
-            ? "Demarly will withdraw this handoff from the agent's inbox."
+            ? "Eldrion will withdraw this handoff from the agent's inbox."
             : actions.stopIsBestEffort
-              ? "Demarly will record the stop request. The agent may still be working in its own app."
+              ? "Eldrion will record the stop request. The agent may still be working in its own app."
               : "The agent is asked to stop and confirms when it has. Work already done stays in the record."
         }
         confirmLabel={withdraw ? "Withdraw handoff" : actions.stopIsBestEffort ? "Request stop" : "Stop handoff"}

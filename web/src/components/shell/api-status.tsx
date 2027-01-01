@@ -18,7 +18,7 @@ export function ApiStatusBanner({ error, onRetry, retrying }: { error: ApiError 
       <p className="min-w-0 flex-1 text-foreground">
         {unreachable ? (
           <>
-            <span className="font-medium">Cannot reach the Demarly API.</span>{" "}
+            <span className="font-medium">Cannot reach the Eldrion API.</span>{" "}
             <span className="text-muted-foreground">
               Looking for it at <code className="text-foreground">{API_BASE_URL}</code>. Pages fill in once it answers.
             </span>

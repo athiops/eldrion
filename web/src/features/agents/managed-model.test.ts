@@ -136,7 +136,7 @@ describe("managed edits", () => {
 describe("managed identity", () => {
   it("resolves to its own mark and label, and is never a product the user picks", () => {
     expect(resolveProduct({ adapter_type: "boat_managed" })).toBe("managed");
-    expect(products.managed.label).toBe("Demarly agent");
+    expect(products.managed.label).toBe("Eldrion agent");
     expect(resolveProduct({ adapter_type: "boat_managed", is_orchestrator: true })).toBe("demarly");
     expect(selectableProducts).not.toContain("managed");
     expect(resolveProduct({ adapter_type: "mailbox", link_kind: "claude" })).toBe("claude");

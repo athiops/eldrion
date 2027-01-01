@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .browser import GROK_BOT, TARGETS, Target
 
-HOSTED_NUDGE = "Check your Demarly inbox."
+HOSTED_NUDGE = "Check your Eldrion inbox."
 _ACCOUNT_ID = re.compile(r"[0-9a-fA-F]{32}")
 _DOMAIN = re.compile(r"(?:\*\.)?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*", re.ASCII)
 

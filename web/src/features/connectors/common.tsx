@@ -46,7 +46,7 @@ export function LoadError({ error, what, onRetry }: { error: unknown; what: stri
   let body: ReactNode = "Try again in a moment.";
   if (isApiError(error)) {
     if (error.isNetwork) {
-      title = "Cannot reach the Demarly API.";
+      title = "Cannot reach the Eldrion API.";
       body = "Start it and this page fills in. Nothing you have set up is lost.";
     } else if (error.status === 404 || error.status === 501) {
       title = `${what} are not available yet.`;

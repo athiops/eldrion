@@ -66,9 +66,9 @@ class DoorbellBrowser(Protocol):
 
 
 def nudge_text(handoff_id: str | None = None) -> str:
-    text = "You have new work in Demarly. Check your Demarly inbox and handle it."
+    text = "You have new work in Eldrion. Check your Eldrion inbox and handle it."
     if handoff_id is None:
         return text
     if not re.fullmatch(r"ho_[23456789abcdefghjkmnpqrstuvwxyz]{12}", handoff_id):
-        raise ValueError("Expected a Demarly handoff ID.")
+        raise ValueError("Expected an Eldrion handoff ID.")
     return f"{text} Handoff {handoff_id}."

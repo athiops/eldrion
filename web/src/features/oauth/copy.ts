@@ -41,7 +41,7 @@ const ORDER = ["kb:read", "kb:write", "connectors:read", "connectors:write", "ha
 export function explainScope(scope: string): ScopeExplanation {
   const known = SCOPES[scope];
   if (known) return { scope, ...known };
-  return { scope, title: "An unrecognised permission", detail: `Demarly does not know “${scope}”. It grants nothing.`, writes: false };
+  return { scope, title: "An unrecognised permission", detail: `Eldrion does not know “${scope}”. It grants nothing.`, writes: false };
 }
 
 /** Explanations for the requested scopes, without duplicates, in a stable order. */
@@ -74,13 +74,13 @@ export function authorizeErrorMessage(code: string): { title: string; detail: st
   switch (code) {
     case "invalid_client":
       return {
-        title: "This app is not registered with Demarly",
+        title: "This app is not registered with Eldrion",
         detail: "Remove the connector in the app and add it again so it can register itself.",
       };
     case "invalid_redirect_uri":
       return {
         title: "The app asked to return to an address it did not register",
-        detail: "Demarly did not follow it. Remove the connector in the app and add it again.",
+        detail: "Eldrion did not follow it. Remove the connector in the app and add it again.",
       };
     case "rate_limited":
       return { title: "Too many sign-in attempts", detail: "Wait a few minutes, then start again from the app." };
@@ -109,7 +109,7 @@ export function requestErrorMessage(status: number, code: string, fallback: stri
       detail: "Requests last ten minutes and can be answered once. Start the connection again from the app.",
     };
   }
-  if (status === 0) return { title: "Cannot reach Demarly", detail: "Check that the API is running, then reload this page." };
+  if (status === 0) return { title: "Cannot reach Eldrion", detail: "Check that the API is running, then reload this page." };
   return { title: "Something went wrong", detail: fallback };
 }
 

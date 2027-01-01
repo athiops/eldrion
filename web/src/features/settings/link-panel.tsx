@@ -167,7 +167,7 @@ function LinkForm({ link, onGone }: { link: Link; onGone: () => void }) {
         </div>
         {!isBridge ? (
           <>
-        <FormField label="Wake URL" hint="Optional. A webhook Demarly calls, with ids only, when a handoff arrives. Clear it to remove the wake." optional>
+        <FormField label="Wake URL" hint="Optional. A webhook Eldrion calls, with ids only, when a handoff arrives. Clear it to remove the wake." optional>
           <Input type="url" value={wakeUrl} onChange={(e) => setWakeUrl(e.target.value)} placeholder="https://" disabled={revoked} autoComplete="off" />
         </FormField>
         <FormField

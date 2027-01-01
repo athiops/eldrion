@@ -19,9 +19,9 @@ export const products = {
   openclaw: { label: "OpenClaw", mark: "openclaw" },
   opencode: { label: "OpenCode", mark: "opencode" },
   custom: { label: "Custom agent", mark: "custom" },
-  demarly: { label: "Demarly", mark: "demarly" },
-  // A Demarly-run agent on its own computer. Never a product the user picks.
-  managed: { label: "Demarly agent", mark: "managed" },
+  demarly: { label: "Eldrion", mark: "demarly" },
+  // An Eldrion-run agent on its own computer. Never a product the user picks.
+  managed: { label: "Eldrion agent", mark: "managed" },
 } as const;
 
 export type AgentProduct = Exclude<keyof typeof products, "demarly" | "managed">;

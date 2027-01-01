@@ -93,7 +93,7 @@ async def test_live_view_uses_tab_only_and_cleans_up_after_failure(cloudflare_en
         ("POST", "/browser-1/live_view", {}, {"mode": "tab", "targetId": "tab-1", "expiresInMs": 300000}),
         ("DELETE", "/browser-1", {}, {}),
     ]
-    assert provider.message("ho_23456789abcd") == "Check your Demarly inbox."
+    assert provider.message("ho_23456789abcd") == "Check your Eldrion inbox."
 
 
 async def test_hosted_send_uses_only_the_fixed_nudge_in_chromium(cloudflare_env, monkeypatch, chat):
@@ -109,11 +109,11 @@ async def test_hosted_send_uses_only_the_fixed_nudge_in_chromium(cloudflare_env,
     assert server.messages == []
     sent = await provider.ring(target, verified, "ho_23456789abcd")
     assert sent.outcome == "submitted"
-    assert server.messages == ["Check your Demarly inbox."]
+    assert server.messages == ["Check your Eldrion inbox."]
     server.mode = "blocked"
     stopped = await provider.ring(target, verified, "ho_23456789abcd")
     assert stopped == BrowserResult("needs_attention", "blocked")
-    assert server.messages == ["Check your Demarly inbox."]
+    assert server.messages == ["Check your Eldrion inbox."]
 
 
 async def test_hosted_sign_in_routes_encrypt_and_fence_sessions(

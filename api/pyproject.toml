@@ -1,7 +1,7 @@
 [project]
 name = "demarly"
 version = "0.1.0"
-description = "Demarly v2 API: cockpit for agents the user already has"
+description = "Eldrion Command Center API: unified personal and company AI operating environment"
 license = "FSL-1.1-ALv2"
 requires-python = ">=3.12,<3.13"
 dependencies = [

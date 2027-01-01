@@ -115,7 +115,7 @@ export function ResultReview({ source, agents, retry, onClose, onSend }: {
               </div>
             ) : null}
             {reviewer?.delivery_mode === "checks_when_asked" ? (
-              <p className="text-small text-muted-foreground">{reviewer.name} will pick this up when you ask them to check Demarly.</p>
+              <p className="text-small text-muted-foreground">{reviewer.name} will pick this up when you ask them to check Eldrion.</p>
             ) : null}
             {error ? <p role="alert" className="text-small text-danger">{error}</p> : null}
             <DialogFooter className="mt-0 flex-row items-center justify-end">

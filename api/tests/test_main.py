@@ -54,7 +54,7 @@ async def test_health_is_503_when_the_database_is_unreachable(client, monkeypatc
 async def test_me_returns_principal_tenant_and_flags(client, principal, monkeypatch):
     body = (await client.get("/api/me")).json()
     assert body["user"] == {"id": str(principal.user_id), "email": principal.email, "name": "Owner"}
-    assert body["tenant"]["id"] == str(principal.tenant_id) and body["tenant"]["name"] == "My workspace"
+    assert body["tenant"]["id"] == str(principal.tenant_id) and body["tenant"]["name"] == "Eldrion"
     assert body["auth_mode"] == "local"
     assert body["features"] == {"composio": False, "router_model": False, "embeddings": False, "local_agent_urls": True}
     assert body["public_api_url"] == "http://localhost:8100" and body["version"] == demarly.__version__

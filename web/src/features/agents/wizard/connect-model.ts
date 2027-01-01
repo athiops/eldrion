@@ -179,7 +179,7 @@ function failureFor(tile: Tile, a: ConnectAttempt, consentDismissedAt?: string, 
         kind: "check",
         stage: "finish",
         title: "The wake test did not pass",
-        body: `${CHECK_ERRORS[a.error_code ?? ""] ?? "The agent did not confirm the test."} ${tile.name} is still on your map and picks up work when you ask it to check Demarly.`,
+        body: `${CHECK_ERRORS[a.error_code ?? ""] ?? "The agent did not confirm the test."} ${tile.name} is still on your map and picks up work when you ask it to check Eldrion.`,
         retry: "reconnect",
       };
     }
@@ -220,7 +220,7 @@ function failureFor(tile: Tile, a: ConnectAttempt, consentDismissedAt?: string, 
       stage: "connector",
       title: "Access was declined",
       body: tile.family === "terminal"
-        ? `Sign in again from ${tile.where} and choose Allow in Demarly. You can use the same link.`
+        ? `Sign in again from ${tile.where} and choose Allow in Eldrion. You can use the same link.`
         : `To connect ${tile.name}, go back to ${tile.where}, choose Connect again, then Allow. You can use the same link.`,
       retry: "retry_consent",
     };
@@ -276,7 +276,7 @@ export const DELIVERY_LABEL: Record<DeliveryMode, string> = {
   wakes_on_handoff: "Wakes on handoff",
   checks_on_schedule: "Checks on a schedule",
   checks_when_asked: "Checks when asked",
-  wakes_via_browser: "Wakes through Demarly's browser",
+  wakes_via_browser: "Wakes through Eldrion's browser",
   unverified: "Delivery not tested yet",
 };
 
@@ -299,12 +299,12 @@ export function grokPromptLink(text: string, botId?: string): string | null {
 }
 
 export function grokConnectorPrompt(mcpUrl: string): string {
-  return `Add Demarly as a remote MCP connector at ${mcpUrl} using OAuth.`;
+  return `Add Eldrion as a remote MCP connector at ${mcpUrl} using OAuth.`;
 }
 
 export function museConnectorMessage(a: Pick<ConnectAttempt, "mcp_url" | "setup_message">): string {
   return (
-    `Create a custom connector named Demarly for this MCP server: ${a.mcp_url}. Use Streamable HTTP and OAuth, ` +
+    `Create a custom connector named Eldrion for this MCP server: ${a.mcp_url}. Use Streamable HTTP and OAuth, ` +
     `then open the approval screen for me. Once it is connected, do this:\n\n${a.setup_message}`
   );
 }
@@ -312,7 +312,7 @@ export function museConnectorMessage(a: Pick<ConnectAttempt, "mcp_url" | "setup_
 /** The VPS message: the API's setup message plus the bearer its MCP client needs. Paste only in a private chat. */
 export function vpsMessage(setupMessage: string, secret: string): string {
   return (
-    `${setupMessage}\n\nDemarly credential for the private MCP configuration (Authorization: Bearer): ${secret}\n` +
+    `${setupMessage}\n\nEldrion credential for the private MCP configuration (Authorization: Bearer): ${secret}\n` +
     "Store it only in that private configuration. Keep it out of replies, logs and shared chats."
   );
 }

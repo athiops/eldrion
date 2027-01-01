@@ -82,10 +82,10 @@ class Settings(BaseSettings):
     demarly_features: str = ""
 
     # --- local auth: the single owner created at first start ---
-    local_owner_email: str = "owner@demarly.local"
+    local_owner_email: str = "owner@eldrion.local"
     local_owner_name: str = "Owner"
-    local_tenant_name: str = "My workspace"
-    orchestrator_name: str = "Demarly"
+    local_tenant_name: str = "Eldrion"
+    orchestrator_name: str = "Eldrion"
     # VPS connector binaries served at /releases/vps/<version>/ (default: vps-connector/dist).
     vps_release_dir: str = ""
     vps_release_version: str = "0.1.0"

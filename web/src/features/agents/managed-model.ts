@@ -201,7 +201,7 @@ export function memoryAfter(signature: string, key: string, outcome: "accepted" 
 /** Plain words for the create failures the API names; anything else shows the server's own message. */
 export function createFailureMessage(err: unknown): string {
   if (err instanceof ApiError) {
-    if (err.status === 0) return "Cannot reach the Demarly API. Your entries are kept. Try again and it will not create a second agent.";
+    if (err.status === 0) return "Cannot reach the Eldrion API. Your entries are kept. Try again and it will not create a second agent.";
     if (err.status >= 500) return "The API did not confirm the request. Your entries are kept. Trying again will not create a second agent.";
     if (err.status === 403) return "Only the workspace owner can create agents.";
     return err.message;

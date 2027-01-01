@@ -1,2 +1,3 @@
 // Plain module (no "use client") so server components can read these values.
-export const RAIL_COOKIE = "demarly_rail";
+export const RAIL_COOKIE = "eldrion_rail";
+export const LEGACY_RAIL_COOKIE = "demarly_rail";

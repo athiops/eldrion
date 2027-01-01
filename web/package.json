@@ -1,6 +1,6 @@
 {
   "name": "demarly-web",
-  "description": "Demarly web app: the cockpit for your cloud agents (Desk, agent map, connectors, knowledge).",
+  "description": "Eldrion Command Center web app: unified personal and company AI operating environment.",
   "version": "0.1.0",
   "private": true,
   "scripts": {

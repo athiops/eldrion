@@ -24,7 +24,7 @@ export function AgentPage({ id }: { id: string }) {
         title={
           agent ? (
             <span className="flex items-center gap-3">
-              {/* A Demarly-run agent wears its emblem at 48px; other agents keep their product tile. */}
+              {/* An Eldrion-run agent wears its emblem at 48px; other agents keep their product tile. */}
               {isManaged(agent) ? <ManagedMark size={48} color={managedColor(agent.managed)} /> : <AgentLogo {...agent} size={44} />}
               {agent.name}
             </span>

@@ -350,7 +350,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     discovered = discover(only)
 
     app = FastAPI(
-        title="Demarly API",
+        title="Eldrion Command Center API",
+        description="Unified Personal, Eldrion HQ, AI Executive Office, Scoped Intelligence, and Workforce API.",
         version=__version__,
         lifespan=_lifespan,
         openapi_url="/openapi.json" if settings.auth_mode == "local" or settings.expose_api_docs else None,
@@ -376,7 +377,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         setup(app)
 
     logger.info(
-        "Demarly API %s: features=%s modules=%d",
+        "Eldrion Command Center API %s: features=%s modules=%d",
         __version__,
         ",".join(discovered.features) or "none",
         len(discovered.modules),

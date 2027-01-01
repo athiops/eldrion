@@ -134,7 +134,7 @@ export async function parseApiError(res: Response): Promise<ApiError> {
   return apiErrorFromBody(res.status, body);
 }
 
-export const NETWORK_ERROR_MESSAGE = "Cannot reach the Demarly API.";
+export const NETWORK_ERROR_MESSAGE = "Cannot reach the Eldrion API.";
 
 function handleAuthError(error: ApiError) {
   if (error.status === 401 && error.code === "owner_sign_in_required") goToLogin();

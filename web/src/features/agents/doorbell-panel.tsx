@@ -57,7 +57,7 @@ export function DoorbellPanel({ agentId, onChange }: { agentId: string; onChange
           status.status === "saved" ? "Session saved" : "Disconnected"}
       </p>
       <p className="text-small text-muted-foreground">
-        Demarly can send “Check your Demarly inbox.” to {target}. Tasks and results still go through MCP.
+        Eldrion can send “Check your Eldrion inbox.” to {target}. Tasks and results still go through MCP.
       </p>
       {error ? <Notice tone="attention" live title="Browser doorbell">{error}</Notice> : null}
       {signIn ? (

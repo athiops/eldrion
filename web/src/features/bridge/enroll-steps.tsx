@@ -74,7 +74,7 @@ export function StepBridgeName(props: StepProps) {
       <div>
         <h2 id="bridge-name" className="font-display text-section">Name this computer</h2>
         <p className="mt-1 text-small text-muted-foreground">
-          The Demarly Bridge is a small program that runs here. It connects out to Demarly and runs the Claude Code or Codex CLI you already have installed and signed in. Your provider login stays on this computer.
+          The Eldrion Bridge is a small program that runs here. It connects out to Eldrion and runs the Claude Code or Codex CLI you already have installed and signed in. Your provider login stays on this computer.
         </p>
       </div>
 
@@ -90,7 +90,7 @@ export function StepBridgeName(props: StepProps) {
         </FormField>
 
         <Notice title="What you need">
-          Node.js 24, the Demarly folder on this computer, and Claude Code or Codex installed and signed in. The next step gives you a one-time code and the commands to run.
+          Node.js 24, the Eldrion folder on this computer, and Claude Code or Codex installed and signed in. The next step gives you a one-time code and the commands to run.
         </Notice>
 
         {error ? <Notice tone="danger" live title="Could not make a code">{error}</Notice> : null}
@@ -156,7 +156,7 @@ export function StepBridgeRun(props: StepProps) {
       <div>
         <h2 id="bridge-run" className="font-display text-section">Run the bridge on {link.label}</h2>
         <p className="mt-1 text-small text-muted-foreground">
-          Open PowerShell or Git Bash in the Demarly folder and run these in order. Leave the last one running: the agents can take handoffs only while it runs.
+          Open PowerShell or Git Bash in the Eldrion folder and run these in order. Leave the last one running: the agents can take handoffs only while it runs.
         </p>
       </div>
 
@@ -278,7 +278,7 @@ export function StepBridgeDone({ state }: StepProps) {
       <div>
         <h2 id="bridge-done" className="font-display text-section">{link.label} is connected</h2>
         <p className="mt-1 text-small text-muted-foreground">
-          The bridge found {n === 1 ? "one agent" : `${n} agents`} on this computer. {n === 1 ? "It is" : "They are"} on the map now, reporting to Demarly.
+          The bridge found {n === 1 ? "one agent" : `${n} agents`} on this computer. {n === 1 ? "It is" : "They are"} on the map now, reporting to Eldrion.
         </p>
       </div>
 

@@ -190,9 +190,9 @@ export function DecisionCenterPanel() {
           <div className="flex items-center gap-2">
             <Plug className="size-4 text-muted-foreground" aria-hidden="true" />
             <div>
-              <PanelTitle>Connector Approvals (Demarly Approval Engine)</PanelTitle>
+              <PanelTitle>Connector Approvals (Approval Engine)</PanelTitle>
               <PanelDescription>
-                Live tool-write and connector-access gates reused directly from Demarly&apos;s approval queue.
+                Live tool-write and connector-access gates reused directly from the platform approval queue.
               </PanelDescription>
             </div>
           </div>

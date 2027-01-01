@@ -22,7 +22,7 @@ async def test_seed_builds_the_sample_workspace(app, db, principal, make_tenant,
 
     tenant = principal.tenant_id
     names = {r["name"] for r in await db.fetch("SELECT name FROM agents WHERE tenant_id = $1", tenant)}
-    expected = {row[0] for row in seed_demo.ROSTER} | {row[0] for row in seed_demo.MANAGED} | {"Demarly"}
+    expected = {row[0] for row in seed_demo.ROSTER} | {row[0] for row in seed_demo.MANAGED} | {"Eldrion"}
     assert names == expected
     managed = await db.fetchval("SELECT count(*) FROM managed_agents WHERE tenant_id = $1 AND state = 'ready'", tenant)
     assert managed == len(seed_demo.MANAGED)

@@ -4,7 +4,7 @@ import { isApiError } from "@/lib/api";
 export function describeKbError(err: unknown): { title: string; detail: string } {
   if (isApiError(err)) {
     if (err.isNetwork) {
-      return { title: "Knowledge is not reachable", detail: "The Demarly API did not answer. Check that it is running, then try again." };
+      return { title: "Knowledge is not reachable", detail: "The Eldrion API did not answer. Check that it is running, then try again." };
     }
     if (err.status === 404 && err.code !== "not_found") {
       return {

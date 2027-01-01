@@ -87,7 +87,7 @@ function ConsentForm({ view }: { view: OAuthRequestView }) {
       const result = await oauthApi.decide(view.id, approve ? { approve, scopes: Array.from(chosen) } : { approve });
       const target = safeRedirect(result.redirect_url);
       if (!target) {
-        setFailure({ title: "Demarly will not open the app's return address", detail: "It is not a safe address. You can close this tab." });
+        setFailure({ title: "Eldrion will not open the app's return address", detail: "It is not a safe address. You can close this tab." });
         return;
       }
       setLeaving(true);

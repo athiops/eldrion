@@ -27,10 +27,10 @@ export const SYSTEMS_CTA = "Private internal deployment for Eldrion.";
 
 /** Public brand asset paths (served from web/public/brand). */
 export const BRAND_ASSETS = {
-  lockup: "/brand/demarly.svg",
-  lockupReverse: "/brand/demarly-reverse.svg",
-  mark: "/brand/mark.svg",
-  markReverse: "/brand/mark-reverse.svg",
-  markSmall: "/brand/mark-small.svg",
-  markSmallReverse: "/brand/mark-small-reverse.svg",
+  lockup: "/brand/eldrion.svg",
+  lockupReverse: "/brand/eldrion-reverse.svg",
+  mark: "/brand/eldrion-mark.svg",
+  markReverse: "/brand/eldrion-mark-reverse.svg",
+  markSmall: "/brand/eldrion-mark-reverse.svg",
+  markSmallReverse: "/brand/eldrion-mark-reverse.svg",
 } as const;

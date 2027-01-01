@@ -48,26 +48,26 @@ function connectorSteps(tile: Tile): ReactNode[] {
     case "openai_dot":
       return [
         <>In ChatGPT on the web, open <B>Plugins</B>, then <B>+</B> and <B>Add custom MCP server</B>.</>,
-        <>Enter <B>Demarly</B>, paste the URL under <B>Connection</B> and select <B>OAuth</B>.</>,
+        <>Enter <B>Eldrion</B>, paste the URL under <B>Connection</B> and select <B>OAuth</B>.</>,
         <>Acknowledge the warning and choose <B>Create as a plugin</B>.</>,
-        <>Install the plugin, choose <B>Connect</B> if asked, then <B>Allow</B> on Demarly&apos;s screen.</>,
+        <>Install the plugin, choose <B>Connect</B> if asked, then <B>Allow</B> on Eldrion&apos;s screen.</>,
       ];
     case "claude_duet":
       return [
         <>On claude.ai open <B>Customize</B>, then <B>Connectors</B>, <B>Add</B>, <B>Custom</B> and <B>Web</B>.</>,
-        <>Enter <B>Demarly</B> and paste the URL.</>,
+        <>Enter <B>Eldrion</B> and paste the URL.</>,
         <>Choose <B>Sign in now</B> and <B>Register automatically</B>, then <B>Add</B>.</>,
-        <>Choose <B>Connect</B> if asked, then <B>Allow</B> on Demarly&apos;s screen.</>,
+        <>Choose <B>Connect</B> if asked, then <B>Allow</B> on Eldrion&apos;s screen.</>,
       ];
     case "grok_bot":
       return [
         <>This opens your main Bot with the message filled in. Check it is the Bot you want, then press <B>Send</B>.</>,
-        <>Choose <B>Connect</B> or <B>Authenticate</B>, then <B>Allow</B> on Demarly&apos;s screen.</>,
+        <>Choose <B>Connect</B> or <B>Authenticate</B>, then <B>Allow</B> on Eldrion&apos;s screen.</>,
       ];
     case "muse":
       return [
         <>In your personal Muse chat, paste the message and send it.</>,
-        <>Open the connection screen Muse offers, then choose <B>Allow</B> on Demarly&apos;s screen.</>,
+        <>Open the connection screen Muse offers, then choose <B>Allow</B> on Eldrion&apos;s screen.</>,
       ];
     default:
       return [];
@@ -78,14 +78,14 @@ function messageSteps(tile: Tile, grokLink: boolean): ReactNode[] {
   if (tile.family === "terminal") {
     return [
       <>Open a new {tile.where} session{tile.product === "claude_code" ? " in the same folder" : ""} and send the setup message there.</>,
-      <>Approve the registration tool if asked. Demarly will show the agent once it checks in.</>,
+      <>Approve the registration tool if asked. Eldrion will show the agent once it checks in.</>,
     ];
   }
   switch (tile.product) {
     case "openai_dot":
       return [<>In your Dot chat, paste the message and send it.</>, <>Approve monitoring if your Dot asks.</>];
     case "claude_duet":
-      return [<>In Duet, paste the message and send it.</>, <>Duet checks Demarly when you ask it to.</>];
+      return [<>In Duet, paste the message and send it.</>, <>Duet checks Eldrion when you ask it to.</>];
     case "grok_bot":
       return [
         grokLink
@@ -97,15 +97,15 @@ function messageSteps(tile: Tile, grokLink: boolean): ReactNode[] {
       return [<>If Muse stopped after you chose Allow, paste this follow-up and send it.</>];
     default:
       return [
-        <>Your agent adds Demarly to its MCP settings and reloads. Approve the reload if it asks.</>,
+        <>Your agent adds Eldrion to its MCP settings and reloads. Approve the reload if it asks.</>,
         <>It then registers itself. This page moves on by itself.</>,
       ];
   }
 }
 
 function stageTitle(tile: Tile, stage: Stage): string {
-  if (tile.family === "terminal" && stage === "connector") return "Add Demarly and sign in";
-  if (stage === "connector") return `Add Demarly in ${tile.where}`;
+  if (tile.family === "terminal" && stage === "connector") return "Add Eldrion and sign in";
+  if (stage === "connector") return `Add Eldrion in ${tile.where}`;
   if (stage === "message") return tile.family === "vps" ? "Send one message to your agent" : "Send the setup message";
   return "Connected";
 }
@@ -171,7 +171,7 @@ export function ConnectPanel(props: PanelProps) {
                 ? "Your agent sets itself up from one message. You approve anything it needs."
                 : tile.family === "terminal"
                 ? "Checks for work when you ask. No background process required."
-                : `You add Demarly in ${tile.where}, then send one message. This page follows along.`}
+                : `You add Eldrion in ${tile.where}, then send one message. This page follows along.`}
             </p>
           ) : null}
         </div>
@@ -490,19 +490,19 @@ function FinishBody(props: PanelProps & { attempt: ConnectAttempt }) {
         </p>
       ) : null}
       {attempt.phase === "testing_wake" ? (
-        <p role="status" className="inline-flex items-center gap-2 text-small text-muted-foreground"><WorkingDots /> Testing wake. Demarly sent a harmless test and is waiting for the agent to answer.</p>
+        <p role="status" className="inline-flex items-center gap-2 text-small text-muted-foreground"><WorkingDots /> Testing wake. Eldrion sent a harmless test and is waiting for the agent to answer.</p>
       ) : null}
       {agent ? <MapCardPreview agent={agent} /> : attempt.agent_id ? <div className="h-[106px] w-full max-w-[242px] rounded-lg skeleton-pulse bg-surface-muted" /> : null}
       {attempt.phase === "connected" && !delivery.verified && !grok ? (
         <p className="text-small text-muted-foreground">
-          {tile.name} picks up handoffs when you ask it to check Demarly. Demarly shows how it hears about work once a test proves it.
+          {tile.name} picks up handoffs when you ask it to check Eldrion. Eldrion shows how it hears about work once a test proves it.
         </p>
       ) : null}
       {scheduled && !delivery.verified ? (
         <p role="status" className="text-small text-muted-foreground">Waiting for your Bot’s first scheduled check.</p>
       ) : null}
       {grok && attempt.phase === "connected" && ["routine_rejected", "delivery_check_expired"].includes(attempt.error_code ?? "") ? (
-        <p role="status" className="text-small text-muted-foreground">Demarly couldn’t confirm instant wake.</p>
+        <p role="status" className="text-small text-muted-foreground">Eldrion couldn’t confirm instant wake.</p>
       ) : null}
       {grok && attempt.phase === "connected" && attempt.delivery_mode !== "wakes_on_handoff" ? (
         <>
@@ -596,7 +596,7 @@ function GrokWake({ attempt, onAttempt }: { attempt: ConnectAttempt; onAttempt: 
       }}
     >
       <div>
-        <h4 className="text-small font-semibold">Let Demarly wake your Bot</h4>
+        <h4 className="text-small font-semibold">Let Eldrion wake your Bot</h4>
         <ol className="mt-1 flex list-decimal flex-col gap-1 pl-4 text-small text-muted-foreground">
           <li className="pl-1">Open the routine your Bot saved, then its <B>Webhook</B> section.</li>
           <li className="pl-1">Copy <B>POST to</B> (<B>URL</B> on mobile) and <B>Key</B> into these fields, then choose <B>Save and test</B>.</li>
@@ -609,7 +609,7 @@ function GrokWake({ attempt, onAttempt }: { attempt: ConnectAttempt; onAttempt: 
         <Input type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="new-password" spellCheck={false} />
       </FormField>
       {error ? <p role="alert" className="text-caption font-medium text-danger">{error}</p> : null}
-      {saved ? <p role="status" className="text-caption text-muted-foreground">Saved. Demarly sent a test; the result shows above as soon as your Bot answers.</p> : null}
+      {saved ? <p role="status" className="text-caption text-muted-foreground">Saved. Eldrion sent a test; the result shows above as soon as your Bot answers.</p> : null}
       <div>
         <Button type="submit" variant="secondary" pending={busy} disabled={!ready}>Save and test</Button>
       </div>

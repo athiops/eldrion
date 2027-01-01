@@ -14,8 +14,8 @@ from .browser import BrowserResult, BrowserSession, DoorbellBrowser, Target
 
 _REASONS = {
     "blocked": "The site blocked the browser or presented a challenge.",
-    "sign_in": "Sign in again in the Demarly browser.",
-    "two_factor": "Complete two-factor authentication in the Demarly browser.",
+    "sign_in": "Sign in again in the Eldrion browser.",
+    "two_factor": "Complete two-factor authentication in the Eldrion browser.",
     "chat_changed": "Open and save the intended chat again.",
     "ui_changed": "The chat controls changed or are unavailable.",
     "timeout": "The browser took too long to respond.",
@@ -32,7 +32,7 @@ class RingResult:
     @property
     def detail(self) -> str:
         if self.outcome == "submitted":
-            return "The browser submitted the inbox nudge. Waiting for the agent to check its Demarly inbox."
+            return "The browser submitted the inbox nudge. Waiting for the agent to check its Eldrion inbox."
         message = _REASONS.get(self.reason or "", "Connect the doorbell browser.")
         return f"Browser doorbell needs your attention. {message} The handoff is available for the next inbox check."
 

@@ -12,7 +12,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: { default: PRODUCT_NAME, template: `%s · ${PRODUCT_NAME}` },
-  description: "One desk for the agents you already run: hand off work, share connectors and knowledge.",
+  description: "Unified personal and company AI operating environment: AI Executive Office, departments, OKRs, scoped intelligence, agents, connectors, and governed approvals.",
   applicationName: PRODUCT_NAME,
 };
 

@@ -239,7 +239,7 @@ describe("Grok deep link", () => {
   it("encodes the prompt for grokbot:// and targets the primary Bot without an id", () => {
     const link = grokPromptLink(grokConnectorPrompt("https://demarly.test/mcp/l/lnk_1?x=1&y=2"));
     expect(link).toBe(
-      "grokbot://app/v1/prompt?text=Add%20Demarly%20as%20a%20remote%20MCP%20connector%20at%20https%3A%2F%2Fdemarly.test%2Fmcp%2Fl%2Flnk_1%3Fx%3D1%26y%3D2%20using%20OAuth.",
+      "grokbot://app/v1/prompt?text=Add%20Eldrion%20as%20a%20remote%20MCP%20connector%20at%20https%3A%2F%2Fdemarly.test%2Fmcp%2Fl%2Flnk_1%3Fx%3D1%26y%3D2%20using%20OAuth.",
     );
     expect(decodeURIComponent(link!.split("text=")[1])).toBe(grokConnectorPrompt("https://demarly.test/mcp/l/lnk_1?x=1&y=2"));
     expect(grokPromptLink("hi\nthere #1", "bot 7")).toBe("grokbot://app/v1/prompt?id=bot%207&text=hi%0Athere%20%231");

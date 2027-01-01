@@ -9,7 +9,7 @@ describe("manualDeliveryNotice", () => {
 
   it("shows pickup instructions and links Grok Bot to its reconnect setup", () => {
     expect(manualDeliveryNotice({ state: "queued", wake: null }, "Grok Bot", grok)).toEqual({
-      text: "Grok Bot won't see this until you open Grok Bot and tell it to check its Demarly inbox.",
+      text: "Grok Bot won't see this until you open Grok Bot and tell it to check its Eldrion inbox.",
       setupHref: "/agents/new?agent=grok_bot&reconnect=grok-id",
     });
     expect(manualDeliveryNotice({ state: "sent", wake: "none" }, "Dot", dot)?.setupHref).toBeNull();

@@ -57,13 +57,13 @@ describe("ManagedCreateSheet", () => {
 
   it("previews the mark in the chosen color", () => {
     mount();
-    expect(screen.getByRole("img", { name: "Demarly agent, lime" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Eldrion agent, lime" })).toBeTruthy();
     fireEvent.click(emblemHeader());
     fireEvent.click(screen.getByRole("radio", { name: "Lagoon" }));
     expect(emblemHeader().textContent).toContain("Lagoon");
     fireEvent.click(emblemHeader());
     expect(screen.queryByRole("radio", { name: "Lagoon" })).toBeNull();
-    expect(screen.getByRole("img", { name: "Demarly agent, lagoon" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Eldrion agent, lagoon" })).toBeTruthy();
   });
 
   it("will not send without a name", () => {
@@ -268,6 +268,6 @@ describe("AgentLogo for a Demarly-run agent", () => {
     expect(marks).toEqual(["managed", "claude", "demarly"]);
     expect(container.querySelector('[data-agent-logo="managed"] [data-managed-color]')?.getAttribute("data-managed-color")).toBe("cyan");
     expect(container.querySelector('[data-agent-logo="claude"] [data-managed-color]')).toBeNull();
-    expect(screen.getByRole("img", { name: "Demarly agent, cyan" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Eldrion agent, cyan" })).toBeTruthy();
   });
 });

@@ -4,7 +4,7 @@ import type { Agent } from "./types";
 
 /** Vendor-hosted accounts don't imply a dedicated machine. */
 export function agentLocation(agent: Pick<Agent, "adapter_type" | "where" | "is_orchestrator">) {
-  if (agent.is_orchestrator) return "Demarly";
+  if (agent.is_orchestrator) return "Eldrion";
   if (agent.where === "cloud" && !isManaged(agent)) return WHERE_SHORT.cloud;
   return WHERE_MAP_LABEL[agent.where];
 }

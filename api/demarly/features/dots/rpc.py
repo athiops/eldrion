@@ -41,7 +41,7 @@ class SubscriptionRequest(BaseModel):
 
 _DEFINITION = {
     "name": service.EVENT,
-    "description": "A new handoff is ready for the named Demarly mailbox agent. Check its inbox for the work.",
+    "description": "A new handoff is ready for the named Eldrion mailbox agent. Check its inbox for the work.",
     "delivery": ["webhook"],
     "inputSchema": {
         "type": "object",
