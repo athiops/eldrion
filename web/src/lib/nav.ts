@@ -1,12 +1,12 @@
 // The navigation registry (SPEC §3 "Web navigation"). The shell renders exactly these items;
 // feature packages never edit the shell. Order is fixed: Desk, Agents, Connectors, Knowledge,
 // then Settings at the bottom of the rail.
-import { BookOpen, Network, Plug, Rows3, Settings2, type LucideIcon } from "lucide-react";
+import { BookOpen, Building2, Gauge, Network, Plug, Rows3, Settings2, User, type LucideIcon } from "lucide-react";
 
 import { SURFACES } from "@/lib/brand";
 
 export type NavItem = {
-  key: "desk" | "agents" | "connectors" | "knowledge" | "settings";
+  key: "command" | "personal" | "hq" | "desk" | "agents" | "connectors" | "knowledge" | "settings";
   label: string;
   href: string;
   icon: LucideIcon;
@@ -15,6 +15,9 @@ export type NavItem = {
 };
 
 export const NAV_MAIN: NavItem[] = [
+  { key: "command", label: SURFACES.command, href: "/command", icon: Gauge },
+  { key: "personal", label: SURFACES.personal, href: "/personal", icon: User },
+  { key: "hq", label: SURFACES.hq, href: "/hq", icon: Building2 },
   { key: "desk", label: SURFACES.desk, href: "/desk", icon: Rows3, alsoMatches: ["/handoffs"] },
   { key: "agents", label: SURFACES.agents, href: "/agents", icon: Network },
   { key: "connectors", label: SURFACES.connectors, href: "/connectors", icon: Plug },

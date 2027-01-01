@@ -1,10 +1,13 @@
 // Product and surface names live here so a rename is a one-line change.
 // The orchestrator shares the product name.
 
-export const PRODUCT_NAME = "Demarly";
-export const ORCHESTRATOR_NAME = "Demarly";
+export const PRODUCT_NAME = "Eldrion Command Center";
+export const ORCHESTRATOR_NAME = "Eldrion";
 
 export const SURFACES = {
+  command: "Command",
+  personal: "Personal",
+  hq: "Eldrion HQ",
   desk: "Desk",
   agents: "Agents",
   agentMap: "Agent map",
@@ -18,10 +21,9 @@ export const SURFACES = {
   settings: "Settings",
 } as const;
 
-export const TAGLINE = "Give your agents a source.";
+export const TAGLINE = "Unified personal and company AI operating environment.";
 
-/** Kit copy for the Demarly Systems hand-off. Use sparingly (empty states, settings). */
-export const SYSTEMS_CTA = "Need an agent that uses this knowledge? Discuss a build with Demarly Systems.";
+export const SYSTEMS_CTA = "Private internal deployment for Eldrion.";
 
 /** Public brand asset paths (served from web/public/brand). */
 export const BRAND_ASSETS = {
