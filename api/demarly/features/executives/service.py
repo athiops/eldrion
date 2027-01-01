@@ -1,0 +1,1092 @@
+"""Core business logic for Eldrion Phase 3: AI Executive Office, Departments, OKRs,
+Bounded DAG Coordination Engine, Founder Decision Center, and Executive Briefings.
+
+Reuses Demarly's existing `agents`, `handoffs.service.create_handoff`, `approvals`,
+`intelligence.service.assemble_context`, `activity.log_activity`, and `workspace_policies`.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+from uuid import UUID, uuid4
+
+from asyncpg import CheckViolationError, ForeignKeyViolationError
+
+from demarly import db
+from demarly.activity import log_activity
+from demarly.errors import BadRequest, Conflict, Forbidden, NotFound
+from demarly.features.handoffs import service as handoffs_service
+from demarly.features.intelligence import service as intel_service
+from demarly.ids import new_public_id
+
+from .catalog import EXECUTIVE_BLUEPRINTS, SENSITIVE_CATEGORIES
+
+
+async def _require_company_tenant(tenant_id: UUID) -> dict[str, Any]:
+    row = await db.fetchrow(
+        "SELECT id, kind, name, owner_user_id FROM tenants WHERE id = $1",
+        tenant_id,
+    )
+    if row is None:
+        raise NotFound("Workspace not found.")
+    if row["kind"] != "company":
+        raise Forbidden(
+            "AI Executive Office is restricted to company workspaces (Eldrion HQ).",
+            code="company_workspace_required",
+        )
+    return dict(row)
+
+
+async def ensure_executive_office(tenant_id: UUID, user_id: UUID | None = None) -> None:
+    """Idempotently seed the 9 AI executive roles, initial revisions, and 9 departments."""
+    await _require_company_tenant(tenant_id)
+    async with db.transaction():
+        await db.advisory_xact_lock(f"eldrion.exec_office.{tenant_id}")
+        exec_ids: dict[str, UUID] = {}
+
+        # Pass 1: create/fetch all 9 executive rows
+        for bp in EXECUTIVE_BLUEPRINTS:
+            eid = await db.fetchval(
+                """
+                INSERT INTO exec_executives (tenant_id, role_key, title, display_name)
+                VALUES ($1, $2, $3, $4)
+                ON CONFLICT (tenant_id, role_key) DO UPDATE SET title = EXCLUDED.title
+                RETURNING id
+                """,
+                tenant_id,
+                bp["role_key"],
+                bp["title"],
+                bp["display_name"],
+            )
+            exec_ids[bp["role_key"]] = eid
+
+        # Pass 2: link reporting hierarchy + create v1 revision if none + create department
+        for bp in EXECUTIVE_BLUEPRINTS:
+            eid = exec_ids[bp["role_key"]]
+            parent_id = exec_ids[bp["reports_to"]] if bp["reports_to"] else None
+            await db.execute(
+                "UPDATE exec_executives SET reports_to_executive_id = $3 WHERE tenant_id = $1 AND id = $2",
+                tenant_id,
+                eid,
+                parent_id,
+            )
+            has_rev = await db.fetchval(
+                "SELECT active_revision_id FROM exec_executives WHERE tenant_id = $1 AND id = $2",
+                tenant_id,
+                eid,
+            )
+            if has_rev is None:
+                rev_id = await db.fetchval(
+                    """
+                    INSERT INTO exec_revisions (
+                        tenant_id, executive_id, version, mandate, responsibilities,
+                        domain_boundaries, context_requirements, reporting_obligations,
+                        escalation_conditions, policy_domain, can_delegate_to, created_by
+                    )
+                    VALUES ($1, $2, 1, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                    ON CONFLICT (tenant_id, executive_id, version) DO UPDATE SET mandate = EXCLUDED.mandate
+                    RETURNING id
+                    """,
+                    tenant_id,
+                    eid,
+                    bp["mandate"],
+                    bp["responsibilities"],
+                    bp["domain_boundaries"],
+                    bp["context_requirements"],
+                    bp["reporting_obligations"],
+                    bp["escalation_conditions"],
+                    bp["policy_domain"],
+                    bp["can_delegate_to"],
+                    user_id,
+                )
+                await db.execute(
+                    "UPDATE exec_executives SET active_revision_id = $3 WHERE tenant_id = $1 AND id = $2",
+                    tenant_id,
+                    eid,
+                    rev_id,
+                )
+            await db.execute(
+                """
+                INSERT INTO dept_departments (tenant_id, slug, name, description, owner_executive_id)
+                VALUES ($1, $2, $3, $4, $5)
+                ON CONFLICT (tenant_id, slug) DO NOTHING
+                """,
+                tenant_id,
+                bp["dept_slug"],
+                bp["dept_name"],
+                bp["dept_description"],
+                eid,
+            )
+
+
+# ---------------------------------------------------------------------------------------------
+# Executives & Zero-Downtime Revision Swapping
+# ---------------------------------------------------------------------------------------------
+
+
+async def list_executives(tenant_id: UUID, user_id: UUID | None = None) -> list[dict[str, Any]]:
+    await ensure_executive_office(tenant_id, user_id)
+    rows = await db.fetch(
+        """
+        SELECT e.id, e.role_key, e.title, e.display_name, e.reports_to_executive_id, e.status,
+               d.id AS department_id, d.name AS department_name,
+               r.id AS rev_id, r.version, r.mandate, r.responsibilities, r.domain_boundaries,
+               r.context_requirements, r.reporting_obligations, r.escalation_conditions,
+               r.conflict_policy, r.policy_domain, r.can_delegate_to, r.bound_agent_id,
+               r.model_profile_ref, r.created_at AS rev_created_at
+        FROM exec_executives e
+        LEFT JOIN dept_departments d ON d.tenant_id = e.tenant_id AND d.owner_executive_id = e.id
+        LEFT JOIN exec_revisions r ON r.tenant_id = e.tenant_id AND r.id = e.active_revision_id
+        WHERE e.tenant_id = $1
+        ORDER BY (e.role_key = 'ceo') DESC, e.role_key
+        """,
+        tenant_id,
+    )
+    out = []
+    for row in rows:
+        rev = None
+        if row["rev_id"] is not None:
+            rev = {
+                "id": row["rev_id"],
+                "version": row["version"],
+                "mandate": row["mandate"],
+                "responsibilities": list(row["responsibilities"]),
+                "domain_boundaries": list(row["domain_boundaries"]),
+                "context_requirements": list(row["context_requirements"]),
+                "reporting_obligations": list(row["reporting_obligations"]),
+                "escalation_conditions": list(row["escalation_conditions"]),
+                "conflict_policy": row["conflict_policy"],
+                "policy_domain": row["policy_domain"],
+                "can_delegate_to": list(row["can_delegate_to"]),
+                "bound_agent_id": row["bound_agent_id"],
+                "model_profile_ref": row["model_profile_ref"],
+                "created_at": row["rev_created_at"],
+            }
+        out.append(
+            {
+                "id": row["id"],
+                "role_key": row["role_key"],
+                "title": row["title"],
+                "display_name": row["display_name"],
+                "reports_to_executive_id": row["reports_to_executive_id"],
+                "status": row["status"],
+                "active_revision": rev,
+                "department_id": row["department_id"],
+                "department_name": row["department_name"],
+            }
+        )
+    return out
+
+
+async def create_revision(
+    tenant_id: UUID,
+    user_id: UUID,
+    executive_id: UUID,
+    *,
+    mandate: str | None = None,
+    bound_agent_id: UUID | None = None,
+    model_profile_ref: str | None = None,
+    can_delegate_to: list[str] | None = None,
+) -> dict[str, Any]:
+    """Swap an executive's model, bound Demarly agent, or mandate without rebuilding the org."""
+    await ensure_executive_office(tenant_id, user_id)
+    async with db.transaction():
+        ex = await db.fetchrow(
+            "SELECT id, role_key, active_revision_id FROM exec_executives WHERE tenant_id = $1 AND id = $2",
+            tenant_id,
+            executive_id,
+        )
+        if ex is None:
+            raise NotFound("Executive not found in this workspace.")
+        prev = await db.fetchrow(
+            "SELECT * FROM exec_revisions WHERE tenant_id = $1 AND id = $2",
+            tenant_id,
+            ex["active_revision_id"],
+        )
+        next_ver = int(
+            await db.fetchval(
+                "SELECT COALESCE(MAX(version), 0) + 1 FROM exec_revisions WHERE tenant_id = $1 AND executive_id = $2",
+                tenant_id,
+                executive_id,
+            )
+        )
+        try:
+            rev = await db.fetchrow(
+                """
+                INSERT INTO exec_revisions (
+                    tenant_id, executive_id, version, mandate, responsibilities, domain_boundaries,
+                    context_requirements, reporting_obligations, escalation_conditions,
+                    conflict_policy, policy_domain, can_delegate_to, bound_agent_id,
+                    model_profile_ref, created_by
+                )
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+                RETURNING *
+                """,
+                tenant_id,
+                executive_id,
+                next_ver,
+                mandate if mandate is not None else prev["mandate"],
+                prev["responsibilities"],
+                prev["domain_boundaries"],
+                prev["context_requirements"],
+                prev["reporting_obligations"],
+                prev["escalation_conditions"],
+                prev["conflict_policy"],
+                prev["policy_domain"],
+                can_delegate_to if can_delegate_to is not None else prev["can_delegate_to"],
+                bound_agent_id if bound_agent_id is not None else prev["bound_agent_id"],
+                model_profile_ref if model_profile_ref is not None else prev["model_profile_ref"],
+                user_id,
+            )
+        except ForeignKeyViolationError as exc:
+            raise BadRequest("Bound agent does not exist in this workspace.") from exc
+        await db.execute(
+            "UPDATE exec_executives SET active_revision_id = $3 WHERE tenant_id = $1 AND id = $2",
+            tenant_id,
+            executive_id,
+            rev["id"],
+        )
+    await log_activity(
+        tenant_id,
+        actor_type="user",
+        actor_id=user_id,
+        action="exec.revision.created",
+        entity_type="executive",
+        entity_id=executive_id,
+        details={"role_key": ex["role_key"], "version": next_ver, "model_profile_ref": rev["model_profile_ref"]},
+    )
+    return dict(rev)
+
+
+# ---------------------------------------------------------------------------------------------
+# Departments, Agent Assignments & Evidence-Based OKRs
+# ---------------------------------------------------------------------------------------------
+
+
+async def list_departments(tenant_id: UUID, user_id: UUID | None = None) -> list[dict[str, Any]]:
+    await ensure_executive_office(tenant_id, user_id)
+    rows = await db.fetch(
+        """
+        SELECT d.id, d.slug, d.name, d.description, d.owner_executive_id, d.status,
+               e.role_key AS owner_role_key, e.display_name AS owner_display_name,
+               (SELECT count(*) FROM dept_agent_assignments a
+                WHERE a.tenant_id = d.tenant_id AND a.department_id = d.id AND a.status = 'active')::int
+                    AS assigned_agents,
+               (SELECT count(*) FROM dept_objectives o
+                WHERE o.tenant_id = d.tenant_id AND o.department_id = d.id AND o.status = 'active')::int
+                    AS active_objectives,
+               (SELECT count(*) FROM exec_decisions dec
+                WHERE dec.tenant_id = d.tenant_id AND dec.department_id = d.id AND dec.status = 'pending')::int
+                    AS pending_decisions
+        FROM dept_departments d
+        LEFT JOIN exec_executives e ON e.tenant_id = d.tenant_id AND e.id = d.owner_executive_id
+        WHERE d.tenant_id = $1
+        ORDER BY d.name
+        """,
+        tenant_id,
+    )
+    return [dict(r) for r in rows]
+
+
+async def assign_agent_to_department(
+    tenant_id: UUID,
+    user_id: UUID,
+    department_id: UUID,
+    *,
+    agent_id: UUID,
+    role_label: str,
+    allowed_scopes: list[str],
+) -> dict[str, Any]:
+    await _require_company_tenant(tenant_id)
+    try:
+        await db.execute(
+            """
+            INSERT INTO dept_agent_assignments (
+                tenant_id, department_id, agent_id, role_label, allowed_scopes, status
+            )
+            VALUES ($1, $2, $3, $4, $5, 'active')
+            ON CONFLICT (tenant_id, department_id, agent_id)
+            DO UPDATE SET role_label = EXCLUDED.role_label,
+                          allowed_scopes = EXCLUDED.allowed_scopes,
+                          status = 'active'
+            """,
+            tenant_id,
+            department_id,
+            agent_id,
+            role_label,
+            allowed_scopes,
+        )
+    except ForeignKeyViolationError as exc:
+        raise BadRequest("Department or agent does not exist in this workspace.") from exc
+    await log_activity(
+        tenant_id,
+        actor_type="user",
+        actor_id=user_id,
+        action="dept.agent.assigned",
+        entity_type="department",
+        entity_id=department_id,
+        details={"agent_id": str(agent_id), "role_label": role_label},
+    )
+    row = await db.fetchrow(
+        """
+        SELECT a.department_id, a.agent_id, ag.name AS agent_name, ag.status AS agent_status,
+               a.role_label, a.allowed_scopes, a.status
+        FROM dept_agent_assignments a
+        JOIN agents ag ON ag.tenant_id = a.tenant_id AND ag.id = a.agent_id
+        WHERE a.tenant_id = $1 AND a.department_id = $2 AND a.agent_id = $3
+        """,
+        tenant_id,
+        department_id,
+        agent_id,
+    )
+    return dict(row)
+
+
+async def list_department_agents(tenant_id: UUID, department_id: UUID) -> list[dict[str, Any]]:
+    await _require_company_tenant(tenant_id)
+    rows = await db.fetch(
+        """
+        SELECT a.department_id, a.agent_id, ag.name AS agent_name, ag.status AS agent_status,
+               a.role_label, a.allowed_scopes, a.status
+        FROM dept_agent_assignments a
+        JOIN agents ag ON ag.tenant_id = a.tenant_id AND ag.id = a.agent_id
+        WHERE a.tenant_id = $1 AND a.department_id = $2 AND a.status = 'active'
+        ORDER BY ag.name
+        """,
+        tenant_id,
+        department_id,
+    )
+    return [dict(r) for r in rows]
+
+
+async def create_objective(tenant_id: UUID, user_id: UUID, data: dict[str, Any]) -> dict[str, Any]:
+    await ensure_executive_office(tenant_id, user_id)
+    owner_exec = await db.fetchval(
+        "SELECT owner_executive_id FROM dept_departments WHERE tenant_id = $1 AND id = $2",
+        tenant_id,
+        data["department_id"],
+    )
+    if owner_exec is None:
+        raise NotFound("Department not found in this workspace.")
+    try:
+        row = await db.fetchrow(
+            """
+            INSERT INTO dept_objectives (
+                tenant_id, department_id, owner_executive_id, linked_project_id,
+                title, description, review_period, risks, blockers, dependencies_note
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+            RETURNING *
+            """,
+            tenant_id,
+            data["department_id"],
+            owner_exec,
+            data.get("linked_project_id"),
+            data["title"].strip(),
+            data["description"],
+            data["review_period"],
+            data["risks"],
+            data["blockers"],
+            data["dependencies_note"],
+        )
+    except ForeignKeyViolationError as exc:
+        raise BadRequest("Referenced project does not exist in this workspace.") from exc
+    return dict(row)
+
+
+async def list_objectives(tenant_id: UUID, department_id: UUID | None = None) -> list[dict[str, Any]]:
+    await _require_company_tenant(tenant_id)
+    objs = await db.fetch(
+        """
+        SELECT o.*, d.name AS department_name, e.display_name AS owner_display_name
+        FROM dept_objectives o
+        JOIN dept_departments d ON d.tenant_id = o.tenant_id AND d.id = o.department_id
+        LEFT JOIN exec_executives e ON e.tenant_id = o.tenant_id AND e.id = o.owner_executive_id
+        WHERE o.tenant_id = $1 AND ($2::uuid IS NULL OR o.department_id = $2)
+        ORDER BY o.created_at DESC
+        """,
+        tenant_id,
+        department_id,
+    )
+    result = []
+    for o in objs:
+        krs = await db.fetch(
+            "SELECT * FROM dept_key_results WHERE tenant_id = $1 AND objective_id = $2 ORDER BY created_at",
+            tenant_id,
+            o["id"],
+        )
+        result.append({**dict(o), "key_results": [dict(k) for k in krs]})
+    return result
+
+
+async def update_objective(tenant_id: UUID, objective_id: UUID, patch: dict[str, Any]) -> dict[str, Any]:
+    await _require_company_tenant(tenant_id)
+    allowed = ("status", "risks", "blockers", "dependencies_note", "evidence_summary")
+    sets, args = [], [tenant_id, objective_id]
+    for col in allowed:
+        if col in patch:
+            args.append(patch[col])
+            sets.append(f"{col} = ${len(args)}")
+    if not sets:
+        row = await db.fetchrow(
+            "SELECT * FROM dept_objectives WHERE tenant_id = $1 AND id = $2", tenant_id, objective_id
+        )
+    else:
+        try:
+            row = await db.fetchrow(
+                f"UPDATE dept_objectives SET {', '.join(sets)} WHERE tenant_id = $1 AND id = $2 RETURNING *",
+                *args,
+            )
+        except CheckViolationError as exc:
+            raise BadRequest("Objectives cannot be marked achieved without non-empty evidence_summary.") from exc
+    if row is None:
+        raise NotFound("Objective not found.")
+    return dict(row)
+
+
+async def create_key_result(tenant_id: UUID, objective_id: UUID, data: dict[str, Any]) -> dict[str, Any]:
+    await _require_company_tenant(tenant_id)
+    try:
+        row = await db.fetchrow(
+            """
+            INSERT INTO dept_key_results (
+                tenant_id, objective_id, linked_task_id, title, metric_unit,
+                baseline_value, current_value, target_value, evidence_ref
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+            RETURNING *
+            """,
+            tenant_id,
+            objective_id,
+            data.get("linked_task_id"),
+            data["title"].strip(),
+            data["metric_unit"],
+            data["baseline_value"],
+            data["current_value"],
+            data["target_value"],
+            data["evidence_ref"],
+        )
+    except ForeignKeyViolationError as exc:
+        raise BadRequest("Referenced objective or task does not exist in this workspace.") from exc
+    return dict(row)
+
+
+async def update_key_result(tenant_id: UUID, kr_id: UUID, patch: dict[str, Any]) -> dict[str, Any]:
+    await _require_company_tenant(tenant_id)
+    sets, args = [], [tenant_id, kr_id]
+    for col in ("current_value", "status", "evidence_ref"):
+        if col in patch:
+            args.append(patch[col])
+            sets.append(f"{col} = ${len(args)}")
+    if not sets:
+        row = await db.fetchrow("SELECT * FROM dept_key_results WHERE tenant_id = $1 AND id = $2", tenant_id, kr_id)
+    else:
+        try:
+            row = await db.fetchrow(
+                f"UPDATE dept_key_results SET {', '.join(sets)} WHERE tenant_id = $1 AND id = $2 RETURNING *",
+                *args,
+            )
+        except CheckViolationError as exc:
+            raise BadRequest("Key results cannot be marked achieved without evidence_ref.") from exc
+    if row is None:
+        raise NotFound("Key result not found.")
+    return dict(row)
+
+
+# ---------------------------------------------------------------------------------------------
+# Bounded DAG Coordination Engine (anti-cycle, depth/step caps, disagreement detection, retries)
+# ---------------------------------------------------------------------------------------------
+
+
+async def create_coordination_run(tenant_id: UUID, user_id: UUID, data: dict[str, Any]) -> dict[str, Any]:
+    await ensure_executive_office(tenant_id, user_id)
+    init_id = await db.fetchval(
+        "SELECT id FROM exec_executives WHERE tenant_id = $1 AND role_key = $2",
+        tenant_id,
+        data["initiator_role"],
+    )
+    if init_id is None:
+        raise NotFound("Initiator executive not found.")
+    row = await db.fetchrow(
+        """
+        INSERT INTO exec_coordination_runs (
+            tenant_id, public_id, objective, initiator_executive_id, status,
+            max_depth, max_steps, max_retries, delegation_timeout_seconds, correlation_id, created_by
+        )
+        VALUES ($1, $2, $3, $4, 'running', $5, $6, $7, $8, $9, $10)
+        RETURNING *
+        """,
+        tenant_id,
+        new_public_id("crd"),
+        data["objective"].strip(),
+        init_id,
+        data["max_depth"],
+        data["max_steps"],
+        data["max_retries"],
+        data["delegation_timeout_seconds"],
+        f"corr_{uuid4().hex[:12]}",
+        user_id,
+    )
+    await log_activity(
+        tenant_id,
+        actor_type="user",
+        actor_id=user_id,
+        action="exec.coordination.started",
+        entity_type="coordination_run",
+        entity_id=row["id"],
+        details={"objective": row["objective"][:120], "max_depth": row["max_depth"], "max_steps": row["max_steps"]},
+    )
+    return dict(row)
+
+
+async def list_coordination_runs(tenant_id: UUID) -> list[dict[str, Any]]:
+    await _require_company_tenant(tenant_id)
+    runs = await db.fetch(
+        """
+        SELECT r.*, e.display_name AS initiator_name, e.role_key AS initiator_role
+        FROM exec_coordination_runs r
+        JOIN exec_executives e ON e.tenant_id = r.tenant_id AND e.id = r.initiator_executive_id
+        WHERE r.tenant_id = $1
+        ORDER BY r.created_at DESC
+        LIMIT 50
+        """,
+        tenant_id,
+    )
+    out = []
+    for r in runs:
+        steps = await db.fetch(
+            """
+            SELECT s.*, fe.role_key AS from_role, te.role_key AS to_role, ag.name AS to_agent_name
+            FROM exec_coordination_steps s
+            JOIN exec_executives fe ON fe.tenant_id = s.tenant_id AND fe.id = s.from_executive_id
+            LEFT JOIN exec_executives te ON te.tenant_id = s.tenant_id AND te.id = s.to_executive_id
+            LEFT JOIN agents ag ON ag.tenant_id = s.tenant_id AND ag.id = s.to_agent_id
+            WHERE s.tenant_id = $1 AND s.run_id = $2
+            ORDER BY s.created_at
+            """,
+            tenant_id,
+            r["id"],
+        )
+        out.append({**dict(r), "steps": [dict(s) for s in steps]})
+    return out
+
+
+async def add_coordination_step(
+    tenant_id: UUID,
+    user_id: UUID,
+    run_id: UUID,
+    data: dict[str, Any],
+) -> dict[str, Any]:
+    await ensure_executive_office(tenant_id, user_id)
+    async with db.transaction():
+        await db.advisory_xact_lock(f"eldrion.coord.{run_id}")
+        run = await db.fetchrow(
+            "SELECT * FROM exec_coordination_runs WHERE tenant_id = $1 AND id = $2",
+            tenant_id,
+            run_id,
+        )
+        if run is None:
+            raise NotFound("Coordination run not found.")
+        if run["status"] in ("cancelled", "completed", "failed"):
+            raise Conflict(f"Cannot delegate inside a {run['status']} coordination run.")
+        if run["step_count"] >= run["max_steps"]:
+            raise Conflict(
+                f"Coordination run reached step budget ({run['max_steps']}).",
+                code="step_limit_exceeded",
+            )
+
+        from_exec = await db.fetchrow(
+            """
+            SELECT e.id, e.role_key, r.can_delegate_to, r.policy_domain
+            FROM exec_executives e
+            LEFT JOIN exec_revisions r ON r.tenant_id = e.tenant_id AND r.id = e.active_revision_id
+            WHERE e.tenant_id = $1 AND e.id = $2
+            """,
+            tenant_id,
+            data["from_executive_id"],
+        )
+        if from_exec is None:
+            raise NotFound("Source executive not found.")
+
+        parent_depth = -1
+        path: list[UUID] = []
+        if data.get("parent_step_id"):
+            parent = await db.fetchrow(
+                """
+                SELECT depth, delegation_path
+                FROM exec_coordination_steps
+                WHERE tenant_id = $1 AND id = $2 AND run_id = $3
+                """,
+                tenant_id,
+                data["parent_step_id"],
+                run_id,
+            )
+            if parent is None:
+                raise NotFound("Parent coordination step not found.")
+            parent_depth = int(parent["depth"])
+            path = list(parent["delegation_path"])
+
+        depth = parent_depth + 1
+        if depth > run["max_depth"]:
+            raise Conflict(
+                f"Delegation depth {depth} exceeds max_depth ({run['max_depth']}).",
+                code="depth_limit_exceeded",
+            )
+
+        if from_exec["id"] not in path:
+            path.append(from_exec["id"])
+
+        to_exec_id = data.get("to_executive_id")
+        to_agent_id = data.get("to_agent_id")
+        if to_exec_id is None and to_agent_id is None:
+            raise BadRequest("Specify at least one target executive or agent.")
+
+        if to_exec_id is not None:
+            to_exec = await db.fetchrow(
+                "SELECT id, role_key FROM exec_executives WHERE tenant_id = $1 AND id = $2",
+                tenant_id,
+                to_exec_id,
+            )
+            if to_exec is None:
+                raise NotFound("Target executive not found.")
+            # Anti-cycle check: target executive cannot already be on active delegation path.
+            if to_exec_id in path:
+                raise Conflict(
+                    f"Circular delegation blocked: {to_exec['role_key']} is already on the active delegation path.",
+                    code="circular_delegation",
+                )
+            # Mandate delegation allowlist check.
+            allowed_roles = list(from_exec["can_delegate_to"] or [])
+            if to_exec["role_key"] not in allowed_roles:
+                raise Forbidden(
+                    f"{from_exec['role_key']} is not authorized to delegate to {to_exec['role_key']}.",
+                    code="delegation_not_permitted",
+                )
+            path.append(to_exec_id)
+
+        if to_agent_id is not None:
+            # Verify agent exists AND is explicitly assigned to the source executive's department!
+            assigned = await db.fetchval(
+                """
+                SELECT 1
+                FROM dept_departments d
+                JOIN dept_agent_assignments a
+                  ON a.tenant_id = d.tenant_id AND a.department_id = d.id AND a.status = 'active'
+                WHERE d.tenant_id = $1 AND d.owner_executive_id = $2 AND a.agent_id = $3
+                """,
+                tenant_id,
+                from_exec["id"],
+                to_agent_id,
+            )
+            if assigned is None:
+                raise Forbidden(
+                    "Agent must be explicitly assigned to the executive's department before delegation.",
+                    code="agent_not_assigned_to_department",
+                )
+            if to_agent_id in path:
+                raise Conflict("Circular delegation to the same agent blocked.", code="circular_delegation")
+            path.append(to_agent_id)
+
+        handoff_id: UUID | None = None
+        step_status = "queued"
+        if to_agent_id is not None and data.get("dispatch_handoff"):
+            ho = await handoffs_service.create_handoff(
+                tenant_id,
+                agent_id=to_agent_id,
+                title=data["instruction"][:180],
+                brief=data["instruction"],
+                context={
+                    "coordination_run_id": str(run_id),
+                    "from_executive_id": str(from_exec["id"]),
+                    "from_role": from_exec["role_key"],
+                    "correlation_id": run["correlation_id"],
+                },
+                created_by_type="orchestrator",
+                created_by_id=user_id,
+                idempotency_key=f"coord-{run_id}-{run['step_count'] + 1}",
+            )
+            handoff_id = UUID(ho["id"]) if isinstance(ho["id"], str) else ho["id"]
+            step_status = "delegated"
+
+        step = await db.fetchrow(
+            """
+            INSERT INTO exec_coordination_steps (
+                tenant_id, run_id, parent_step_id, from_executive_id, to_executive_id,
+                to_agent_id, handoff_id, depth, delegation_path, instruction, status
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+            RETURNING *
+            """,
+            tenant_id,
+            run_id,
+            data.get("parent_step_id"),
+            from_exec["id"],
+            to_exec_id,
+            to_agent_id,
+            handoff_id,
+            depth,
+            path,
+            data["instruction"].strip(),
+            step_status,
+        )
+        await db.execute(
+            "UPDATE exec_coordination_runs SET step_count = step_count + 1 WHERE tenant_id = $1 AND id = $2",
+            tenant_id,
+            run_id,
+        )
+    await log_activity(
+        tenant_id,
+        actor_type="user",
+        actor_id=user_id,
+        action="exec.step.delegated",
+        entity_type="coordination_step",
+        entity_id=step["id"],
+        details={
+            "run_id": str(run_id),
+            "from_role": from_exec["role_key"],
+            "depth": depth,
+            "handoff_id": str(handoff_id) if handoff_id else None,
+        },
+    )
+    return dict(step)
+
+
+async def record_step_result(
+    tenant_id: UUID,
+    user_id: UUID,
+    step_id: UUID,
+    data: dict[str, Any],
+) -> dict[str, Any]:
+    await _require_company_tenant(tenant_id)
+    async with db.transaction():
+        step = await db.fetchrow(
+            "SELECT * FROM exec_coordination_steps WHERE tenant_id = $1 AND id = $2",
+            tenant_id,
+            step_id,
+        )
+        if step is None:
+            raise NotFound("Coordination step not found.")
+        run = await db.fetchrow(
+            "SELECT * FROM exec_coordination_runs WHERE tenant_id = $1 AND id = $2",
+            tenant_id,
+            step["run_id"],
+        )
+        new_status = data["status"]
+        retry_count = int(step["retry_count"])
+        if new_status in ("failed", "timed_out"):
+            retry_count += 1
+            if retry_count > int(run["max_retries"]):
+                new_status = "escalated"
+
+        # Disagreement detection: blocking objections force `conflict` and escalate run!
+        has_conflict = new_status == "conflict" or bool(data.get("blocking_objections"))
+        if has_conflict:
+            new_status = "conflict"
+
+        verified_by = user_id if new_status == "verified" else None
+        updated = await db.fetchrow(
+            """
+            UPDATE exec_coordination_steps
+            SET status = $3,
+                retry_count = $4,
+                position = $5,
+                rationale = $6,
+                evidence_refs = $7,
+                assumptions = $8,
+                risks = $9,
+                blocking_objections = $10,
+                estimated_cost_usd = $11,
+                confidence = $12,
+                result_summary = $13,
+                error = $14,
+                verified_by = $15,
+                verified_at = CASE WHEN $15::uuid IS NOT NULL THEN now() ELSE verified_at END
+            WHERE tenant_id = $1 AND id = $2
+            RETURNING *
+            """,
+            tenant_id,
+            step_id,
+            new_status,
+            retry_count,
+            data["position"],
+            data["rationale"],
+            data["evidence_refs"],
+            data["assumptions"],
+            data["risks"],
+            data["blocking_objections"],
+            data.get("estimated_cost_usd"),
+            data.get("confidence"),
+            data["result_summary"],
+            data["error"],
+            verified_by,
+        )
+        if has_conflict:
+            reason = ", ".join(data.get("blocking_objections") or [data["position"]])
+            summary = f"Conflict raised on step {step_id}: {reason}"
+            await db.execute(
+                """
+                UPDATE exec_coordination_runs
+                SET status = 'conflict_detected', conflict_summary = $3
+                WHERE tenant_id = $1 AND id = $2
+                """,
+                tenant_id,
+                run["id"],
+                summary[:1000],
+            )
+        elif new_status == "escalated":
+            await db.execute(
+                "UPDATE exec_coordination_runs SET status = 'escalated' WHERE tenant_id = $1 AND id = $2",
+                tenant_id,
+                run["id"],
+            )
+    return dict(updated)
+
+
+# ---------------------------------------------------------------------------------------------
+# Founder Decision Center (sensitive categories permanently locked to founder approval)
+# ---------------------------------------------------------------------------------------------
+
+
+async def create_decision(tenant_id: UUID, user_id: UUID, data: dict[str, Any]) -> dict[str, Any]:
+    await ensure_executive_office(tenant_id, user_id)
+    cat = data["category"]
+    req_approval = True if cat in SENSITIVE_CATEGORIES else bool(data["requires_founder_approval"])
+    # Also respect Phase 0 workspace_policies locked flag for matching domain.
+    policy_locked = await db.fetchval(
+        "SELECT locked_approval FROM workspace_policies WHERE tenant_id = $1 AND domain = $2 LIMIT 1",
+        tenant_id,
+        cat,
+    )
+    if policy_locked:
+        req_approval = True
+
+    try:
+        row = await db.fetchrow(
+            """
+            INSERT INTO exec_decisions (
+                tenant_id, public_id, run_id, department_id, requesting_executive_id,
+                category, title, summary, justification, evidence_refs, assumptions,
+                expected_benefits, risks, estimated_cost_usd, conflicting_positions,
+                required_action, requires_founder_approval, status
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, 'pending')
+            RETURNING *
+            """,
+            tenant_id,
+            new_public_id("dec"),
+            data.get("run_id"),
+            data.get("department_id"),
+            data["requesting_executive_id"],
+            cat,
+            data["title"].strip(),
+            data["summary"],
+            data["justification"],
+            data["evidence_refs"],
+            data["assumptions"],
+            data["expected_benefits"],
+            data["risks"],
+            data.get("estimated_cost_usd"),
+            data["conflicting_positions"],
+            data["required_action"],
+            req_approval,
+        )
+    except ForeignKeyViolationError as exc:
+        raise BadRequest("Referenced executive, department, or run does not exist in this workspace.") from exc
+    await log_activity(
+        tenant_id,
+        actor_type="user",
+        actor_id=user_id,
+        action="exec.decision.proposed",
+        entity_type="decision",
+        entity_id=row["id"],
+        details={"category": cat, "title": row["title"], "requires_founder_approval": req_approval},
+    )
+    return dict(row)
+
+
+async def decide_decision(
+    tenant_id: UUID,
+    user_id: UUID,
+    decision_id: UUID,
+    *,
+    decision: str,
+    founder_rationale: str = "",
+    actual_outcome: str = "",
+) -> dict[str, Any]:
+    """Only the workspace owner (founder) may decide pending founder approvals."""
+    tenant = await _require_company_tenant(tenant_id)
+    if tenant["owner_user_id"] != user_id:
+        raise Forbidden("Only the founder may decide executive approvals.", code="founder_authority_required")
+    row = await db.fetchrow(
+        """
+        UPDATE exec_decisions
+        SET status = $3,
+            decided_by = $4,
+            decided_at = now(),
+            founder_rationale = $5,
+            actual_outcome = $6
+        WHERE tenant_id = $1 AND id = $2
+        RETURNING *
+        """,
+        tenant_id,
+        decision_id,
+        decision,
+        user_id,
+        founder_rationale,
+        actual_outcome,
+    )
+    if row is None:
+        raise NotFound("Decision not found.")
+    await log_activity(
+        tenant_id,
+        actor_type="user",
+        actor_id=user_id,
+        action=f"exec.decision.{decision}",
+        entity_type="decision",
+        entity_id=decision_id,
+        details={"category": row["category"], "title": row["title"]},
+    )
+    return dict(row)
+
+
+async def list_decision_center(tenant_id: UUID) -> dict[str, Any]:
+    await _require_company_tenant(tenant_id)
+    decisions = await db.fetch(
+        """
+        SELECT dec.*, e.role_key AS requesting_role, e.display_name AS requesting_name,
+               d.name AS department_name
+        FROM exec_decisions dec
+        JOIN exec_executives e ON e.tenant_id = dec.tenant_id AND e.id = dec.requesting_executive_id
+        LEFT JOIN dept_departments d ON d.tenant_id = dec.tenant_id AND d.id = dec.department_id
+        WHERE dec.tenant_id = $1
+        ORDER BY (dec.status = 'pending') DESC, dec.created_at DESC
+        """,
+        tenant_id,
+    )
+    connector_approvals = await db.fetch(
+        """
+        SELECT id, public_id, kind, title, status, payload, created_at
+        FROM approvals
+        WHERE tenant_id = $1 AND status = 'pending'
+        ORDER BY created_at DESC
+        """,
+        tenant_id,
+    )
+    return {
+        "decisions": [dict(d) for d in decisions],
+        "connector_approvals": [dict(a) for a in connector_approvals],
+        "pending_total": sum(1 for d in decisions if d["status"] == "pending") + len(connector_approvals),
+    }
+
+
+# ---------------------------------------------------------------------------------------------
+# Evidence-Based Executive Reports (grounded in Phase 2 Scoped Intelligence Core)
+# ---------------------------------------------------------------------------------------------
+
+
+async def generate_report(
+    tenant_id: UUID,
+    user_id: UUID,
+    *,
+    executive_id: UUID,
+    period: str,
+    kind: str,
+    query: str,
+) -> dict[str, Any]:
+    await ensure_executive_office(tenant_id, user_id)
+    ex = await db.fetchrow(
+        "SELECT id, role_key, display_name FROM exec_executives WHERE tenant_id = $1 AND id = $2",
+        tenant_id,
+        executive_id,
+    )
+    if ex is None:
+        raise NotFound("Executive not found.")
+    dept = await db.fetchrow(
+        "SELECT id, name FROM dept_departments WHERE tenant_id = $1 AND owner_executive_id = $2 LIMIT 1",
+        tenant_id,
+        executive_id,
+    )
+
+    # Strictly company-scoped context ONLY (include_shared=False by default for zero leakage!)
+    bundle = await intel_service.assemble_context(tenant_id, query, limit=6, include_shared=False)
+    verified_facts = [
+        {"citation": s.get("citation_id"), "title": s["title"]}
+        for s in bundle["sources"]
+        if s["provenance"] in ("verified", "approved_decision")
+    ]
+    user_inputs = [
+        {"citation": s.get("citation_id"), "title": s["title"]}
+        for s in bundle["sources"]
+        if s["provenance"] == "user_provided"
+    ]
+    suggestions = [
+        {"citation": s.get("citation_id"), "title": s["title"]}
+        for s in bundle["sources"]
+        if s["provenance"] == "agent_suggestion"
+    ]
+    approved = await db.fetch(
+        """
+        SELECT public_id, title, category, decided_at
+        FROM exec_decisions
+        WHERE tenant_id = $1 AND status = 'approved'
+        ORDER BY decided_at DESC
+        LIMIT 5
+        """,
+        tenant_id,
+    )
+    blockers = await db.fetch(
+        "SELECT title, blockers FROM dept_objectives WHERE tenant_id = $1 AND status IN ('blocked', 'at_risk') LIMIT 5",
+        tenant_id,
+    )
+    summary = (
+        f"{ex['display_name']} brief for {period}: "
+        f"{len(verified_facts)} verified fact(s), {len(user_inputs)} user input(s), "
+        f"{len(suggestions)} suggestion(s), {len(approved)} approved decision(s), "
+        f"{len(blockers)} blocked/at-risk objective(s)."
+    )
+    row = await db.fetchrow(
+        """
+        INSERT INTO exec_reports (
+            tenant_id, public_id, executive_id, department_id, period, kind, title, summary,
+            verified_facts, user_inputs, assumptions, recommendations, approved_decisions,
+            risks_blockers, context_snapshot
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+        RETURNING *
+        """,
+        tenant_id,
+        new_public_id("rpt"),
+        executive_id,
+        dept["id"] if dept else None,
+        period,
+        kind,
+        f"{ex['display_name']} — {period} {kind.replace('_', ' ').title()}",
+        summary,
+        verified_facts,
+        user_inputs,
+        [],
+        suggestions,
+        [
+            {"public_id": a["public_id"], "title": a["title"], "category": a["category"]}
+            for a in approved
+        ],
+        [{"title": b["title"], "blockers": b["blockers"]} for b in blockers],
+        bundle["context_text"],
+    )
+    return dict(row)
+
+
+async def list_reports(tenant_id: UUID) -> list[dict[str, Any]]:
+    await _require_company_tenant(tenant_id)
+    rows = await db.fetch(
+        """
+        SELECT r.*, e.display_name AS executive_name, e.role_key AS executive_role
+        FROM exec_reports r
+        JOIN exec_executives e ON e.tenant_id = r.tenant_id AND e.id = r.executive_id
+        WHERE r.tenant_id = $1
+        ORDER BY r.created_at DESC
+        LIMIT 30
+        """,
+        tenant_id,
+    )
+    return [dict(r) for r in rows]

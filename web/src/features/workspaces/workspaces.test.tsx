@@ -16,6 +16,14 @@ vi.mock("@/features/intelligence/hooks", () => ({
   useShares: () => ({ data: [], isLoading: false, mutate: vi.fn() }),
 }));
 
+vi.mock("@/features/executives/hooks", () => ({
+  useExecutives: () => ({ data: [], isLoading: false, mutate: vi.fn() }),
+  useDepartments: () => ({ data: [], isLoading: false, mutate: vi.fn() }),
+  useDecisionCenter: () => ({ data: { decisions: [], connector_approvals: [], pending_total: 0 }, mutate: vi.fn() }),
+  useCoordinationRuns: () => ({ data: [], mutate: vi.fn() }),
+  useExecutiveReports: () => ({ data: [], mutate: vi.fn() }),
+}));
+
 vi.mock("./hooks", () => ({
   useCommandSummary: () => ({
     data: {
@@ -99,6 +107,7 @@ describe("Eldrion workspace views", () => {
   it("renders workspace tabs cleanly", () => {
     render(<WorkspaceModeView kind="company" />);
     expect(screen.getByRole("heading", { name: "Eldrion HQ" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Executive Office" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Products & projects" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Intelligence" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Governance" })).toBeTruthy();

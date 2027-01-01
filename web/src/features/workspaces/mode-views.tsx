@@ -14,6 +14,7 @@ import { Skeleton, SkeletonRows } from "@/components/ui/skeleton";
 import { StatusPill } from "@/components/ui/status-pill";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
+import { ExecutiveOfficePanel } from "@/features/executives/executive-office-panel";
 import { IntelligencePanel } from "@/features/intelligence/intelligence-panel";
 import { DailyItemsPanel, ProjectsTasksPanel } from "@/features/work/work-panels";
 import { isApiError } from "@/lib/api";
@@ -318,9 +319,10 @@ export function WorkspaceModeView({ kind }: { kind: WorkspaceKind }) {
             </Notice>
           ) : null}
 
-          <Tabs defaultValue={isPersonal ? "my-day" : "projects"}>
+          <Tabs defaultValue={isPersonal ? "my-day" : "executives"}>
             <TabsList>
               {isPersonal ? <TabsTab value="my-day">My Day</TabsTab> : null}
+              {!isPersonal ? <TabsTab value="executives">Executive Office</TabsTab> : null}
               <TabsTab value="projects">{isPersonal ? "Projects & tasks" : "Products & projects"}</TabsTab>
               {isPersonal ? <TabsTab value="research">Research &amp; learning</TabsTab> : null}
               <TabsTab value="intelligence">Intelligence</TabsTab>
@@ -337,6 +339,16 @@ export function WorkspaceModeView({ kind }: { kind: WorkspaceKind }) {
                   </div>
                 ) : (
                   <Notice tone="neutral" title="Switch active workspace to manage My Day" />
+                )}
+              </TabsPanel>
+            ) : null}
+
+            {!isPersonal ? (
+              <TabsPanel value="executives" className="pt-5">
+                {ws.is_active ? (
+                  <ExecutiveOfficePanel />
+                ) : (
+                  <Notice tone="neutral" title="Switch active workspace to manage the AI Executive Office" />
                 )}
               </TabsPanel>
             ) : null}
