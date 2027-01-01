@@ -41,14 +41,14 @@ docker compose --profile full up -d --build --wait
 
 The first build takes several minutes. The API creates the database and applies migrations on start. Open <http://localhost:8080> and sign in with the owner password. Health: <http://localhost:8080/api/health>.
 
-Ports bind to `127.0.0.1` only. Change them with `DEMARLY_PORT` (proxy, default 8080) and `DB_PORT` (Postgres, default 5433). The API and web containers publish no ports; the proxy is the only entry point.
+Ports bind to `127.0.0.1` only. Change them with `ELDRION_PORT` (proxy, default 8080; legacy fallback `DEMARLY_PORT`) and `DB_PORT` (Postgres, default 5433). The API and web containers publish no ports; the proxy is the only entry point.
 
 ## 3. Make it reachable (optional)
 
 To let cloud agents (Claude, ChatGPT, Grok, Hermes on a VPS) reach your MCP endpoint, Demarly needs a public HTTPS origin:
 
 1. Put an HTTPS reverse proxy or tunnel (for example Caddy, nginx, or a Cloudflare Tunnel) in front of `127.0.0.1:8080`. Forward the original `Host` header, and keep streaming responses and WebSocket upgrades enabled.
-2. Set `DEMARLY_PUBLIC_URL=https://demarly.example.com` in `.env` (no path, no trailing slash). The API rejects non-loopback URLs that are not HTTPS.
+2. Set `ELDRION_PUBLIC_URL=https://eldrion.example.com` in `.env` (no path, no trailing slash; legacy fallback `DEMARLY_PUBLIC_URL`). The API rejects non-loopback URLs that are not HTTPS.
 3. Set `MCP_ORIGINS` to the browser MCP client origins you use, for example `https://claude.ai,https://chatgpt.com`.
 4. Run `docker compose --profile full up -d` again.
 
@@ -79,8 +79,8 @@ To report a vulnerability, see [SECURITY.md](../../SECURITY.md).
 | Logs | `docker compose --profile full logs -f api` |
 | Update | `git pull`, then `docker compose --profile full up -d --build --wait` (migrations run on start) |
 | Stop | `docker compose --profile full down` (data volumes stay) |
-| Back up the database | `docker exec demarly-v2-db pg_dump -U demarly -Fc demarly > demarly.dump` |
-| Back up uploaded files | the `demarly_v2_data` volume (`/app/data` in the API container) |
+| Back up the database | `docker exec eldrion-db pg_dump -U demarly -Fc demarly > eldrion.dump` |
+| Back up uploaded files | the `eldrion_data` volume (`/app/data` in the API container) |
 | Delete everything | `docker compose --profile full down -v` (destroys the database and files) |
 
 Optional integrations (Composio, a router model, embeddings) are passed through from `.env`; see the comments in `.env.example`. Anything else the API supports can be added under `api.environment` in `docker-compose.yml`.
@@ -90,7 +90,7 @@ Optional integrations (Composio, a router model, embeddings) are passed through 
 The `db` service is shared by both modes. To run a second, isolated stack (for example to test an upgrade), use another project name, container name and ports:
 
 ```sh
-DB_CONTAINER_NAME=demarly-test-db DB_PORT=5440 DEMARLY_PORT=3340 DEMARLY_PUBLIC_URL=http://localhost:3340 \
-  docker compose -p demarly-test --profile full up -d --build --wait
-docker compose -p demarly-test --profile full down -v
+DB_CONTAINER_NAME=eldrion-test-db DB_PORT=5440 ELDRION_PORT=3340 ELDRION_PUBLIC_URL=http://localhost:3340 \
+  docker compose -p eldrion-test --profile full up -d --build --wait
+docker compose -p eldrion-test --profile full down -v
 ```

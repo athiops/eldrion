@@ -24,16 +24,16 @@ Zero duplicate runtimes, approval engines, schedulers, connector managers, memor
 1. **3A — Executive Model & Revision Management**
    - Backend: `GET /api/executives/provider-status`, `GET/POST /api/executives/{id}/revisions`, `POST /api/executives/{id}/revisions/{rev_id}/activate`.
    - Rollback creates a new immutable revision linked via `restored_from_revision_id`, preserves `policy_domain`, `department_id`, responsibilities, and logs `exec.revision.rollback`. Restricted to `tenants.owner_user_id`.
-   - UI: [executive-revisions-drawer.tsx](file:///c:/Users/saath/Downloads/demarly-main/demarly-main/web/src/features/executives/executive-revisions-drawer.tsx) accessible via **Configure** on each executive card under `/hq` → **Executives & Models**.
+   - UI: [executive-revisions-drawer.tsx](../web/src/features/executives/executive-revisions-drawer.tsx) accessible via **Configure** on each executive card under `/hq` → **Executives & Models**.
 
 2. **3B — Department OKR & Key Result CRUD Management**
    - Backend: `PATCH /api/executives/departments/{id}`, `GET/POST /api/executives/objectives`, `PATCH /objectives/{id}`, `POST /objectives/{id}/archive`, `GET /objectives/{id}/history`, `POST /objectives/{id}/key-results`, `PATCH /key-results/{id}`, `POST /key-results/{id}/archive`, `GET /key-results/{id}/history`.
    - Real persisted progress % and overdue detection; DB CHECK constraints block marking achieved without evidence; immutable `dept_okr_history` records every change.
-   - UI: [departments-okr-panel.tsx](file:///c:/Users/saath/Downloads/demarly-main/demarly-main/web/src/features/executives/departments-okr-panel.tsx) under `/hq` → **Departments & OKRs**.
+   - UI: [departments-okr-panel.tsx](../web/src/features/executives/departments-okr-panel.tsx) under `/hq` → **Departments & OKRs**.
 
 3. **3C — Connector Approval Visibility in Founder Decision Center**
    - Backend: `GET /api/executives/decision-center` joins `agents.name`, `agent_links.label`, `tenants.name`, `toolkit`, `tool`, `requested_scope`, `is_expired`, pending counts (`pending_decisions_count`, `pending_connector_approvals_count`, `pending_total`), and decided history.
-   - UI: [decision-center-panel.tsx](file:///c:/Users/saath/Downloads/demarly-main/demarly-main/web/src/features/executives/decision-center-panel.tsx) displays executive decisions and Demarly connector approvals clearly separated, acting through existing `POST /api/approvals/{id}/approve|reject` with graceful `409` handling for expired or already-decided requests.
+   - UI: [decision-center-panel.tsx](../web/src/features/executives/decision-center-panel.tsx) displays executive decisions and Demarly connector approvals clearly separated, acting through existing `POST /api/approvals/{id}/approve|reject` with graceful `409` handling for expired or already-decided requests.
 
 ## 3. Database Migration (`db/migrations/1700_eldrion_phase4.sql`)
 

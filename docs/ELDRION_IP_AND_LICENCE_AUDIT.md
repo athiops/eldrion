@@ -1,7 +1,7 @@
 # Eldrion — Intellectual Property, Provenance & Licence Audit
 
 **Audit date:** 2027-01-01
-**Repository:** `C:\Users\saath\Downloads\demarly-main\demarly-main`
+**Repository:** `C:\Users\saath\Downloads\ELDRION-main\Eldrion-main` 
 **Branch:** `eldrion/evolution` (parent baseline `59bc17b`, tag `v0-demarly-baseline`; latest feature commit `8ac4689`)
 **Status:** Technical provenance and licence audit only — **NOT legal advice**. External commercial distribution requires formal review by qualified IP counsel.
 

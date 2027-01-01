@@ -98,8 +98,8 @@ After stopping Wrangler, run from the repo root. Keep the development Postgres r
 
 ```powershell
 docker compose -f deploy/cloudflare/docker-compose.local.yml down
-docker image rm demarly-deploytest-api demarly-deploytest-web
-docker exec demarly-v2-db dropdb -U demarly --if-exists demarly_deploytest
+docker image rm eldrion-deploytest-api eldrion-deploytest-web
+docker exec eldrion-db dropdb -U demarly --if-exists demarly_deploytest
 Remove-Item -LiteralPath deploy/cloudflare/.dev.vars -ErrorAction SilentlyContinue
 Remove-Item Env:OWNER_PASSWORD_HASH, Env:SECRETS_KEY -ErrorAction SilentlyContinue
 ```

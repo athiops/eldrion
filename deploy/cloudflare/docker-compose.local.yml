@@ -1,9 +1,9 @@
 # Local check of the Cloudflare images without Wrangler: API and web on separate loopback ports.
 # Uses the development Postgres from the repo root (`docker compose up -d db`). See README.md.
-name: demarly-deploytest
+name: eldrion-deploytest
 services:
   api:
-    image: demarly-deploytest-api
+    image: eldrion-deploytest-api
     build:
       context: ../..
       dockerfile: deploy/cloudflare/api.Dockerfile
@@ -21,7 +21,7 @@ services:
       STORAGE_BACKEND: disk
     ports: ["127.0.0.1:18100:8100"]
   web:
-    image: demarly-deploytest-web
+    image: eldrion-deploytest-web
     build:
       context: ../..
       dockerfile: deploy/cloudflare/web.Dockerfile
