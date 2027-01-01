@@ -18,6 +18,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { api, isApiError } from "@/lib/api";
 
+import { ProspectIntelligenceTab } from "./prospect-intelligence-tab";
+
 interface FounderBrief {
   actual_revenue: {
     booked_usd: number;
@@ -188,6 +190,7 @@ export function GrowthRevenueView() {
         <TabsList>
           <TabsTab value="brief">Revenue Brief</TabsTab>
           <TabsTab value="offers">Offers &amp; Margin</TabsTab>
+          <TabsTab value="intel">Prospect Intelligence</TabsTab>
           <TabsTab value="pipeline">Prospects &amp; Pipeline</TabsTab>
           <TabsTab value="outreach">Outreach &amp; Approvals</TabsTab>
           <TabsTab value="retention">Retention</TabsTab>
@@ -332,6 +335,10 @@ export function GrowthRevenueView() {
               )}
             </PanelBody>
           </Panel>
+        </TabsPanel>
+
+        <TabsPanel value="intel">
+          <ProspectIntelligenceTab />
         </TabsPanel>
 
         <TabsPanel value="pipeline">

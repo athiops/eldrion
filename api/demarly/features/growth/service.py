@@ -24,6 +24,8 @@ from demarly.ids import new_public_id
 
 from .catalog import GROWTH_SPECIALISTS
 from .offers_catalog import FIRST_REVENUE_TARGET_INR, PHASE7_SERVICE_PACKAGES, PLANNING_INR_PER_USD
+from .prospects_catalog import PHASE7_PROSPECTS
+from .scoring import compute_freshness, score_prospect
 
 STALE_DAYS = 90
 _FX_INR_PER_USD = float(PLANNING_INR_PER_USD)
@@ -1284,4 +1286,499 @@ async def cro_dashboard(tenant_id: UUID, *, include_simulated: bool = False) -> 
         "stale_contacts": sum(1 for c in contacts if c["is_stale"]),
         "revenue": rev,
         "top_revenue_actions": top_actions,
+    }
+
+
+async def _offer_margin_map(tenant_id: UUID) -> dict[str, dict[str, Any]]:
+    offers = await list_offers(tenant_id)
+    return {o["package_key"]: o for o in offers if o.get("package_key")}
+
+
+async def score_company_prospect(
+    tenant_id: UUID,
+    user_id: UUID,
+    company_id: UUID,
+    *,
+    reason: str = "Automated 10-factor scoring",
+    recommended_next_action: str | None = None,
+) -> dict[str, Any]:
+    """Compute reproducible 10-factor score, persist breakdown & log qualification history."""
+    await exec_service.ensure_executive_office(tenant_id, user_id)
+    company = await db.fetchrow(
+        "SELECT * FROM growth_companies WHERE tenant_id = $1 AND id = $2", tenant_id, company_id
+    )
+    if company is None:
+        raise NotFound("Prospect company not found.")
+
+    offer_map = await _offer_margin_map(tenant_id)
+    offer = offer_map.get(company["recommended_offer_key"] or "")
+    if offer and offer.get("gross_margin_inr_pct") is not None:
+        margin_pct = float(offer["gross_margin_inr_pct"])
+    elif offer:
+        margin_pct = float(offer["gross_margin_pct"])
+    else:
+        margin_pct = None
+    has_verified_budget = await db.fetchval(
+        """
+        SELECT EXISTS (
+            SELECT 1 FROM growth_prospect_claims
+            WHERE tenant_id = $1 AND company_id = $2
+              AND claim_type = 'verified_fact' AND lower(statement) LIKE '%budget%'
+              AND review_status = 'accepted'
+        )
+        """,
+        tenant_id,
+        company_id,
+    )
+    result = score_prospect(
+        dict(company), offer_margin_pct=margin_pct, has_verified_budget=bool(has_verified_budget)
+    )
+    prev_status = company["qualification_status"] or "unqualified"
+    new_status = result["qualification_status"]
+    legacy = result["legacy_scores"]
+
+    # Map qualification to initial pipeline stage only when creating a new row; preserve existing stage!
+    pipe = await db.fetchrow(
+        """
+        SELECT id, stage, total_score_100, qualification_status
+        FROM growth_pipeline_items
+        WHERE tenant_id = $1 AND company_id = $2 AND is_simulated = false
+        ORDER BY created_at DESC LIMIT 1
+        """,
+        tenant_id,
+        company_id,
+    )
+    prev_score = pipe["total_score_100"] if pipe else None
+    next_act = recommended_next_action or result["recommended_action"]
+
+    if pipe is None:
+        cro_id = await db.fetchval(
+            "SELECT id FROM exec_executives WHERE tenant_id = $1 AND role_key = 'cro'", tenant_id
+        )
+        init_stage = (
+            "qualified_lead"
+            if (new_status in ("priority_a", "priority_b") and (company["evidence_summary"] or "").strip())
+            else "target_company"
+        )
+        est_val = float(offer["price_usd"]) if offer else None
+        est_cost = float(offer["total_cost_usd"]) if offer else None
+        pipe = await db.fetchrow(
+            """
+            INSERT INTO growth_pipeline_items (
+                tenant_id, public_id, stage, title, company_id, offer_id, owner_executive_id,
+                fit_score, demand_score, budget_score, signal_score,
+                confidence, evidence_summary, source_url, estimated_value_usd, estimated_cost_usd,
+                recommended_next_action, last_verified_at, is_simulated,
+                score_breakdown, qualification_status, missing_info,
+                evidence_freshness_status, evidence_expiry_days, analyst_hypothesis,
+                total_score_100, decision_maker_role, contact_channel
+            )
+            VALUES (
+                $1, $2, $3, $4, $5, $6, $7,
+                $8, $9, $10, $11,
+                $12, $13, $14, $15, $16,
+                $17, $18, false,
+                $19::jsonb, $20, $21,
+                $22, $23, $24,
+                $25, $26, $27
+            )
+            RETURNING id, stage, total_score_100, qualification_status
+            """,
+            tenant_id,
+            new_public_id("pip"),
+            init_stage,
+            f"{company['name']} - {offer['name'][:60] if offer else 'Prospect Evaluation'}",
+            company_id,
+            offer["id"] if offer else None,
+            cro_id,
+            legacy["fit_score"],
+            legacy["demand_score"],
+            legacy["budget_score"],
+            legacy["signal_score"],
+            company["confidence"],
+            company["evidence_summary"],
+            company["source_url"],
+            est_val,
+            est_cost,
+            next_act,
+            company["last_verified_at"],
+            json.dumps(result),
+            new_status,
+            result["missing_info"],
+            result["evidence_freshness_status"],
+            company["evidence_expiry_days"],
+            company["analyst_hypothesis"],
+            result["total_score"],
+            company["decision_maker_role"],
+            company["official_contact_channel"],
+        )
+    else:
+        # Preserve existing pipeline stage, commercial history & offer links!
+        await db.execute(
+            """
+            UPDATE growth_pipeline_items
+            SET fit_score = $3, demand_score = $4, budget_score = $5, signal_score = $6,
+                score_breakdown = $7::jsonb, qualification_status = $8, missing_info = $9,
+                evidence_freshness_status = $10, total_score_100 = $11,
+                analyst_hypothesis = COALESCE(NULLIF(analyst_hypothesis, ''), $12),
+                decision_maker_role = COALESCE(NULLIF(decision_maker_role, ''), $13),
+                contact_channel = COALESCE(NULLIF(contact_channel, ''), $14)
+            WHERE tenant_id = $1 AND id = $2
+            """,
+            tenant_id,
+            pipe["id"],
+            legacy["fit_score"],
+            legacy["demand_score"],
+            legacy["budget_score"],
+            legacy["signal_score"],
+            json.dumps(result),
+            new_status,
+            result["missing_info"],
+            result["evidence_freshness_status"],
+            result["total_score"],
+            company["analyst_hypothesis"],
+            company["decision_maker_role"],
+            company["official_contact_channel"],
+        )
+
+    await db.execute(
+        "UPDATE growth_companies SET qualification_status = $3 WHERE tenant_id = $1 AND id = $2",
+        tenant_id,
+        company_id,
+        new_status,
+    )
+    if prev_status != new_status or prev_score != result["total_score"]:
+        await db.execute(
+            """
+            INSERT INTO growth_qualification_history (
+                tenant_id, company_id, pipeline_item_id, previous_status, new_status,
+                previous_score, new_score, evidence_freshness_status, reason, changed_by
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+            """,
+            tenant_id,
+            company_id,
+            pipe["id"],
+            prev_status,
+            new_status,
+            prev_score,
+            result["total_score"],
+            result["evidence_freshness_status"],
+            reason[:400],
+            user_id,
+        )
+    await log_activity(
+        tenant_id,
+        actor_type="user",
+        actor_id=user_id,
+        action="growth.prospect.scored",
+        entity_type="growth_company",
+        entity_id=company_id,
+        details={
+            "total_score": result["total_score"],
+            "qualification_status": new_status,
+            "freshness": result["evidence_freshness_status"],
+        },
+    )
+    return {"company_id": str(company_id), "pipeline_item_id": str(pipe["id"]), **result}
+
+
+async def seed_phase7_prospects(tenant_id: UUID, user_id: UUID) -> dict[str, Any]:
+    """Idempotently seed the 30 real Phase 7 prospects, preserving Hiver & FunnelKit records."""
+    await exec_service.ensure_executive_office(tenant_id, user_id)
+    await bootstrap_growth_workforce(tenant_id, user_id)
+    await seed_phase7_offers(tenant_id, user_id)
+
+    created = 0
+    preserved = 0
+    scored_ids: list[str] = []
+    now = datetime.now(UTC)
+
+    for p in PHASE7_PROSPECTS:
+        domain = _normalize_domain(p["website"])
+        existing = await db.fetchrow(
+            "SELECT * FROM growth_companies WHERE tenant_id = $1 AND normalized_domain = $2",
+            tenant_id,
+            domain,
+        )
+        if existing is None:
+            row = await db.fetchrow(
+                """
+                INSERT INTO growth_companies (
+                    tenant_id, name, website, normalized_domain, industry, country, location,
+                    company_size, icp_fit_notes, source_url, data_provenance, confidence,
+                    last_verified_at, company_description, geography_bucket,
+                    official_contact_channel, verified_public_contact, contact_verification_status,
+                    decision_maker_role, evidence_summary, analyst_hypothesis, growth_signals,
+                    recommended_offer_key
+                )
+                VALUES (
+                    $1, $2, $3, $4, $5, $6, $7,
+                    $8, $9, $10, 'verified', $11,
+                    $12, $13, $14,
+                    $15, $16, $17,
+                    $18, $19, $20, $21,
+                    $22
+                )
+                RETURNING id
+                """,
+                tenant_id,
+                p["name"],
+                p["website"],
+                domain,
+                p["industry"],
+                p["country"],
+                p["location"],
+                p["company_size"],
+                p["icp_fit_notes"],
+                p["source_url"],
+                p["confidence"],
+                now,
+                p["company_description"],
+                p["geography_bucket"],
+                p["official_contact_channel"],
+                p["verified_public_contact"],
+                p["contact_verification_status"],
+                p["decision_maker_role"],
+                p["evidence_summary"],
+                p["analyst_hypothesis"],
+                p["growth_signals"],
+                p["recommended_offer_key"],
+            )
+            company_id = row["id"]
+            created += 1
+            # Record initial public verified_fact claim cleanly linked to source_url.
+            await db.execute(
+                """
+                INSERT INTO growth_prospect_claims (
+                    tenant_id, company_id, agent_name, role_key, claim_type,
+                    statement, source_url, confidence, review_status, evidence_timestamp
+                )
+                VALUES ($1, $2, 'Market Research Agent', 'cmo', 'verified_fact', $3, $4, $5, 'accepted', $6)
+                """,
+                tenant_id,
+                company_id,
+                p["evidence_summary"][:1500],
+                p["source_url"],
+                p["confidence"],
+                now,
+            )
+        else:
+            # STRICT preservation: only populate EMPTY enrichment fields; never overwrite history/edits!
+            company_id = existing["id"]
+            preserved += 1
+            await db.execute(
+                """
+                UPDATE growth_companies
+                SET company_description = COALESCE(NULLIF(company_description, ''), $3),
+                    geography_bucket = CASE WHEN geography_bucket = 'other' THEN $4 ELSE geography_bucket END,
+                    official_contact_channel = COALESCE(NULLIF(official_contact_channel, ''), $5),
+                    verified_public_contact = COALESCE(NULLIF(verified_public_contact, ''), $6),
+                    contact_verification_status = CASE
+                        WHEN contact_verification_status = 'unverified' THEN $7
+                        ELSE contact_verification_status END,
+                    decision_maker_role = COALESCE(NULLIF(decision_maker_role, ''), $8),
+                    evidence_summary = COALESCE(NULLIF(evidence_summary, ''), $9),
+                    analyst_hypothesis = COALESCE(NULLIF(analyst_hypothesis, ''), $10),
+                    growth_signals = COALESCE(NULLIF(growth_signals, ''), $11),
+                    recommended_offer_key = COALESCE(NULLIF(recommended_offer_key, ''), $12),
+                    company_size = COALESCE(NULLIF(company_size, ''), $13),
+                    last_verified_at = COALESCE(last_verified_at, $14)
+                WHERE tenant_id = $1 AND id = $2
+                """,
+                tenant_id,
+                company_id,
+                p["company_description"],
+                p["geography_bucket"],
+                p["official_contact_channel"],
+                p["verified_public_contact"],
+                p["contact_verification_status"],
+                p["decision_maker_role"],
+                p["evidence_summary"],
+                p["analyst_hypothesis"],
+                p["growth_signals"],
+                p["recommended_offer_key"],
+                p["company_size"],
+                now,
+            )
+
+        await score_company_prospect(
+            tenant_id,
+            user_id,
+            company_id,
+            reason="Phase 7 Checkpoint 2 seed & 10-factor scoring",
+            recommended_next_action=p["recommended_next_action"],
+        )
+        scored_ids.append(str(company_id))
+
+    await log_activity(
+        tenant_id,
+        actor_type="user",
+        actor_id=user_id,
+        action="growth.prospects.seeded_phase7",
+        entity_type="growth_pipeline",
+        entity_id=None,
+        details={"total": len(PHASE7_PROSPECTS), "created": created, "preserved": preserved},
+    )
+    return {
+        "total_catalog": len(PHASE7_PROSPECTS),
+        "created": created,
+        "preserved": preserved,
+        "company_ids": scored_ids,
+    }
+
+
+async def refresh_prospect_evidence(
+    tenant_id: UUID, user_id: UUID, company_id: UUID, patch: dict[str, Any]
+) -> dict[str, Any]:
+    await exec_service._require_company_tenant(tenant_id)
+    reason = str(patch.pop("reason", "Manual evidence refresh"))
+    sets: list[str] = ["last_verified_at = now()"]
+    args: list[Any] = [tenant_id, company_id]
+    allowed = (
+        "evidence_summary", "analyst_hypothesis", "source_url", "growth_signals",
+        "official_contact_channel", "verified_public_contact", "contact_verification_status",
+        "decision_maker_role", "recommended_offer_key", "confidence", "evidence_expiry_days",
+    )
+    for col in allowed:
+        if col in patch:
+            args.append(patch[col])
+            sets.append(f"{col} = ${len(args)}")
+    row = await db.fetchrow(
+        f"UPDATE growth_companies SET {', '.join(sets)} WHERE tenant_id = $1 AND id = $2 RETURNING *",
+        *args,
+    )
+    if row is None:
+        raise NotFound("Prospect company not found.")
+    scored = await score_company_prospect(
+        tenant_id,
+        user_id,
+        company_id,
+        reason=reason,
+        recommended_next_action=patch.get("recommended_next_action"),
+    )
+    await log_activity(
+        tenant_id,
+        actor_type="user",
+        actor_id=user_id,
+        action="growth.prospect.refreshed",
+        entity_type="growth_company",
+        entity_id=company_id,
+        details={"reason": reason[:200], "new_score": scored["total_score"]},
+    )
+    return {"company": dict(row), "scoring": scored}
+
+
+async def list_prospect_intelligence(
+    tenant_id: UUID,
+    *,
+    geography: str | None = None,
+    industry: str | None = None,
+    qualification: str | None = None,
+    offer_key: str | None = None,
+    min_score: int | None = None,
+    search: str | None = None,
+    sort_by: str = "score_desc",
+) -> dict[str, Any]:
+    """Filterable, sortable Prospect Intelligence feed with freshness, offer margins & workforce status."""
+    await exec_service._require_company_tenant(tenant_id)
+    offer_map = await _offer_margin_map(tenant_id)
+    rows = await db.fetch(
+        """
+        SELECT c.*,
+               p.id AS pipeline_item_id,
+               p.stage AS pipeline_stage,
+               p.total_score_100,
+               p.score_breakdown,
+               p.missing_info,
+               p.evidence_freshness_status,
+               p.recommended_next_action,
+               p.is_simulated,
+               (SELECT count(*)::int FROM growth_prospect_claims cl
+                WHERE cl.tenant_id = c.tenant_id AND cl.company_id = c.id) AS claims_count,
+               (SELECT count(*)::int FROM growth_prospect_claims cl
+                WHERE cl.tenant_id = c.tenant_id AND cl.company_id = c.id
+                  AND cl.review_status = 'conflicting') AS conflicts_count,
+               (SELECT r.execution_mode FROM growth_prospect_research_runs r
+                WHERE r.tenant_id = c.tenant_id AND r.company_id = c.id
+                ORDER BY r.created_at DESC LIMIT 1) AS latest_execution_mode
+        FROM growth_companies c
+        LEFT JOIN LATERAL (
+            SELECT * FROM growth_pipeline_items pi
+            WHERE pi.tenant_id = c.tenant_id AND pi.company_id = c.id AND pi.is_simulated = false
+            ORDER BY pi.created_at DESC LIMIT 1
+        ) p ON true
+        WHERE c.tenant_id = $1
+        ORDER BY COALESCE(p.total_score_100, 0) DESC, c.name ASC
+        LIMIT 200
+        """,
+        tenant_id,
+    )
+    items: list[dict[str, Any]] = []
+    q_geo = (geography or "").strip().lower()
+    q_ind = (industry or "").strip().lower()
+    q_qual = (qualification or "").strip().lower()
+    q_off = (offer_key or "").strip().lower()
+    q_srch = (search or "").strip().lower()
+    now = datetime.now(UTC)
+
+    for r in rows:
+        d = dict(r)
+        if isinstance(d.get("score_breakdown"), str):
+            try:
+                d["score_breakdown"] = json.loads(d["score_breakdown"])
+            except ValueError:
+                d["score_breakdown"] = {}
+        freshness, age_days = compute_freshness(
+            d.get("last_verified_at"),
+            has_source_url=bool((d.get("source_url") or "").strip()),
+            expiry_days=int(d.get("evidence_expiry_days") or 90),
+            now=now,
+        )
+        d["evidence_freshness_status"] = freshness
+        d["evidence_age_days"] = age_days
+        offer = offer_map.get(d.get("recommended_offer_key") or "")
+        d["recommended_offer_name"] = offer["name"] if offer else None
+        d["recommended_offer_price_inr"] = float(offer["price_inr"]) if (offer and offer.get("price_inr")) else None
+        d["recommended_offer_margin_inr_pct"] = offer.get("gross_margin_inr_pct") if offer else None
+
+        score_val = int(d["total_score_100"] or 0)
+        if q_geo and d["geography_bucket"] != q_geo:
+            continue
+        if q_ind and q_ind not in (d["industry"] or "").lower():
+            continue
+        if q_qual and d["qualification_status"] != q_qual:
+            continue
+        if q_off and (d["recommended_offer_key"] or "").lower() != q_off:
+            continue
+        if min_score is not None and score_val < min_score:
+            continue
+        if q_srch:
+            hay = f"{d['name']} {d['location']} {d['industry']} {d['evidence_summary']}".lower()
+            if q_srch not in hay:
+                continue
+        items.append(d)
+
+    if sort_by == "name_asc":
+        items.sort(key=lambda x: x["name"].lower())
+    elif sort_by == "score_asc":
+        items.sort(key=lambda x: int(x.get("total_score_100") or 0))
+    elif sort_by == "freshness_oldest":
+        items.sort(key=lambda x: x.get("evidence_age_days") or -1, reverse=True)
+    else:
+        items.sort(key=lambda x: (-int(x.get("total_score_100") or 0), x["name"].lower()))
+
+    counts_by_geo: dict[str, int] = {}
+    counts_by_qual: dict[str, int] = {}
+    for x in items:
+        counts_by_geo[x["geography_bucket"]] = counts_by_geo.get(x["geography_bucket"], 0) + 1
+        counts_by_qual[x["qualification_status"]] = counts_by_qual.get(x["qualification_status"], 0) + 1
+
+    return {
+        "total": len(items),
+        "counts_by_geography": counts_by_geo,
+        "counts_by_qualification": counts_by_qual,
+        "stale_count": sum(1 for x in items if x["evidence_freshness_status"] in ("stale", "missing")),
+        "verified_contacts_count": sum(1 for x in items if x["contact_verification_status"] == "verified"),
+        "items": items,
     }

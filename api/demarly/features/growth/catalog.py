@@ -53,4 +53,22 @@ GROWTH_SPECIALISTS: tuple[dict[str, Any], ...] = (
         "role_label": "Outreach Specialist",
         "allowed_scopes": ["crm:read", "outreach:draft"],
     },
+    {
+        "name": "Revenue Strategy Agent",
+        "title": "Commercial Priority & Pipeline Strategist",
+        "capabilities": "Opportunity prioritization, pipeline conversion focus, first-revenue action ranking.",
+        "dept_slug": "sales",
+        "role_label": "Revenue Strategy Specialist",
+        "allowed_scopes": ["research:read", "crm:read", "intel:read"],
+    },
+    {
+        "name": "Offer & Pricing Agent",
+        "title": "Service Package & Margin Analyst",
+        "capabilities": (
+            "Mapping prospects to Eldrion packages, cost/margin estimates (no autonomous price commitment)."
+        ),
+        "dept_slug": "sales",
+        "role_label": "Offer & Pricing Specialist",
+        "allowed_scopes": ["crm:read", "pricing:analyze"],
+    },
 )

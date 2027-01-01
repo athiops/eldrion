@@ -21,10 +21,10 @@ async def test_growth_bootstrap_pipeline_dedupe_revenue_and_founder_approval(cli
     assert (await client.get("/api/growth/cro-dashboard")).status_code == 403
 
     await client.post(f"/api/workspaces/{company_id}/activate")
-    # Bootstrap 6 specialists idempotently.
+    # Bootstrap 8 Growth specialists idempotently (6 original + Revenue Strategy + Offer & Pricing).
     boot1 = (await client.post("/api/growth/bootstrap")).json()
     boot2 = (await client.post("/api/growth/bootstrap")).json()
-    assert len(boot1) == 6
+    assert len(boot1) == 8
     assert {b["name"] for b in boot1} == {b["name"] for b in boot2}
 
     # Market & competitor with provenance separation.

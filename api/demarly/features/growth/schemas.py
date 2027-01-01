@@ -237,3 +237,19 @@ class RetentionPatch(BaseModel):
     expansion_note: str | None = None
     contract_value_usd: Decimal | None = Field(default=None, ge=0)
     evidence_ref: str | None = None
+
+
+class ProspectEvidenceRefresh(BaseModel):
+    evidence_summary: str | None = Field(default=None, max_length=4000)
+    analyst_hypothesis: str | None = Field(default=None, max_length=2000)
+    source_url: str | None = Field(default=None, max_length=1000)
+    growth_signals: str | None = Field(default=None, max_length=2000)
+    official_contact_channel: str | None = Field(default=None, max_length=500)
+    verified_public_contact: str | None = Field(default=None, max_length=240)
+    contact_verification_status: Literal["unverified", "verified", "stale", "none_public"] | None = None
+    decision_maker_role: str | None = Field(default=None, max_length=200)
+    recommended_offer_key: str | None = Field(default=None, max_length=100)
+    recommended_next_action: str | None = Field(default=None, max_length=1000)
+    confidence: Confidence | None = None
+    evidence_expiry_days: int | None = Field(default=None, ge=7, le=365)
+    reason: str = Field(default="Manual evidence refresh", max_length=400)

@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Query
 
 from demarly.auth import Principal, current_principal
 
-from . import service
+from . import orchestration, service
 from .schemas import (
     CompanyCreate,
     CompetitorCreate,
@@ -20,6 +20,7 @@ from .schemas import (
     OutreachCreate,
     PipelineCreate,
     PipelinePatch,
+    ProspectEvidenceRefresh,
     RetentionCreate,
     RetentionPatch,
     RevenueEntryCreate,
@@ -190,3 +191,65 @@ async def update_retention(retention_id: UUID, body: RetentionPatch, principal: 
 @router.post("/revenue", status_code=201)
 async def create_revenue(body: RevenueEntryCreate, principal: Owner) -> dict[str, Any]:
     return await service.create_revenue_entry(principal.tenant_id, principal.user_id, body.model_dump())
+
+
+# --- Phase 7 Checkpoint 2: Prospect Intelligence & Agent Research Orchestration ---
+
+
+@router.post("/prospects/seed-phase7")
+async def seed_phase7_prospects(principal: Owner) -> dict[str, Any]:
+    return await service.seed_phase7_prospects(principal.tenant_id, principal.user_id)
+
+
+@router.get("/prospects")
+async def list_prospects(
+    principal: Owner,
+    geography: str | None = Query(None),
+    industry: str | None = Query(None),
+    qualification: str | None = Query(None),
+    offer_key: str | None = Query(None),
+    min_score: int | None = Query(None, ge=0, le=100),
+    search: str | None = Query(None),
+    sort_by: str = Query("score_desc"),
+) -> dict[str, Any]:
+    return await service.list_prospect_intelligence(
+        principal.tenant_id,
+        geography=geography,
+        industry=industry,
+        qualification=qualification,
+        offer_key=offer_key,
+        min_score=min_score,
+        search=search,
+        sort_by=sort_by,
+    )
+
+
+@router.post("/prospects/{company_id}/score")
+async def score_prospect_endpoint(company_id: UUID, principal: Owner) -> dict[str, Any]:
+    return await service.score_company_prospect(
+        principal.tenant_id, principal.user_id, company_id, reason="Manual 10-factor rescore"
+    )
+
+
+@router.patch("/prospects/{company_id}/evidence")
+async def refresh_prospect_evidence(
+    company_id: UUID, body: ProspectEvidenceRefresh, principal: Owner
+) -> dict[str, Any]:
+    return await service.refresh_prospect_evidence(
+        principal.tenant_id, principal.user_id, company_id, body.model_dump(exclude_unset=True)
+    )
+
+
+@router.post("/prospects/{company_id}/research")
+async def run_prospect_research(company_id: UUID, principal: Owner) -> dict[str, Any]:
+    return await orchestration.run_prospect_research(principal.tenant_id, principal.user_id, company_id)
+
+
+@router.get("/prospects/{company_id}/research")
+async def get_prospect_research(company_id: UUID, principal: Owner) -> dict[str, Any]:
+    return await orchestration.get_company_research_state(principal.tenant_id, company_id)
+
+
+@router.post("/prospects/research-steps/{step_id}/retry")
+async def retry_research_step(step_id: UUID, principal: Owner) -> dict[str, Any]:
+    return await orchestration.retry_research_step(principal.tenant_id, principal.user_id, step_id)
