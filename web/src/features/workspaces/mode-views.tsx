@@ -14,6 +14,7 @@ import { Skeleton, SkeletonRows } from "@/components/ui/skeleton";
 import { StatusPill } from "@/components/ui/status-pill";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
+import { IntelligencePanel } from "@/features/intelligence/intelligence-panel";
 import { DailyItemsPanel, ProjectsTasksPanel } from "@/features/work/work-panels";
 import { isApiError } from "@/lib/api";
 
@@ -232,6 +233,7 @@ const PLANNED_MODULES: Record<WorkspaceKind, Array<{ title: string; phase: strin
 export function WorkspaceModeView({ kind }: { kind: WorkspaceKind }) {
   const { data: list, error: listErr, isLoading: listLoading, mutate: mutateList } = useWorkspaces();
   const ws = list?.find((w) => w.kind === kind) ?? null;
+  const otherWs = list?.find((w) => w.kind !== kind) ?? null;
   const detail = useWorkspaceDetail(ws?.id ?? null);
   const policies = useWorkspacePolicies(ws?.id ?? null);
   const [activating, setActivating] = useState(false);
@@ -321,6 +323,7 @@ export function WorkspaceModeView({ kind }: { kind: WorkspaceKind }) {
               {isPersonal ? <TabsTab value="my-day">My Day</TabsTab> : null}
               <TabsTab value="projects">{isPersonal ? "Projects & tasks" : "Products & projects"}</TabsTab>
               {isPersonal ? <TabsTab value="research">Research &amp; learning</TabsTab> : null}
+              <TabsTab value="intelligence">Intelligence</TabsTab>
               <TabsTab value="policies">Governance</TabsTab>
               <TabsTab value="roadmap">Roadmap</TabsTab>
             </TabsList>
@@ -362,6 +365,17 @@ export function WorkspaceModeView({ kind }: { kind: WorkspaceKind }) {
                 )}
               </TabsPanel>
             ) : null}
+
+            <TabsPanel value="intelligence" className="pt-5">
+              {ws.is_active ? (
+                <IntelligencePanel
+                  otherWorkspaceId={otherWs?.id ?? null}
+                  otherWorkspaceName={otherWs?.name ?? "other workspace"}
+                />
+              ) : (
+                <Notice tone="neutral" title="Switch active workspace to access scoped intelligence" />
+              )}
+            </TabsPanel>
 
             <TabsPanel value="policies" className="pt-5">
               <Panel>

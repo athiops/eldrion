@@ -11,6 +11,11 @@ vi.mock("@/features/work/hooks", () => ({
   useWorkDaily: () => ({ data: [], isLoading: false, mutate: vi.fn() }),
 }));
 
+vi.mock("@/features/intelligence/hooks", () => ({
+  useMemories: () => ({ data: [], isLoading: false, mutate: vi.fn() }),
+  useShares: () => ({ data: [], isLoading: false, mutate: vi.fn() }),
+}));
+
 vi.mock("./hooks", () => ({
   useCommandSummary: () => ({
     data: {
@@ -95,6 +100,7 @@ describe("Eldrion workspace views", () => {
     render(<WorkspaceModeView kind="company" />);
     expect(screen.getByRole("heading", { name: "Eldrion HQ" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Products & projects" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Intelligence" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Governance" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Roadmap" })).toBeTruthy();
   });
