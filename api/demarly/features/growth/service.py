@@ -278,9 +278,20 @@ async def list_offers(tenant_id: UUID) -> list[dict[str, Any]]:
     for r in rows:
         price = float(r["price_usd"])
         cost = float(r["estimated_cost_usd"])
+        hours = float(r["delivery_hours_est"])
+        target_m = float(r["target_margin_pct"])
         margin_usd = price - cost
         margin_pct = round((margin_usd / price) * 100.0, 1) if price > 0 else 0.0
-        out.append({**dict(r), "gross_margin_usd": round(margin_usd, 2), "gross_margin_pct": margin_pct})
+        eff_hourly = round(margin_usd / hours, 2) if hours > 0 else None
+        out.append(
+            {
+                **dict(r),
+                "gross_margin_usd": round(margin_usd, 2),
+                "gross_margin_pct": margin_pct,
+                "effective_hourly_rate_usd": eff_hourly,
+                "below_target_margin": margin_pct < target_m,
+            }
+        )
     return out
 
 
@@ -289,9 +300,10 @@ async def create_offer(tenant_id: UUID, data: dict[str, Any]) -> dict[str, Any]:
     row = await db.fetchrow(
         """
         INSERT INTO growth_offers (
-            tenant_id, name, description, target_segment, billing_model, price_usd, estimated_cost_usd
+            tenant_id, name, description, target_segment, billing_model,
+            price_usd, estimated_cost_usd, target_margin_pct, delivery_hours_est, evidence_basis
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
         RETURNING *
         """,
         tenant_id,
@@ -301,14 +313,21 @@ async def create_offer(tenant_id: UUID, data: dict[str, Any]) -> dict[str, Any]:
         data["billing_model"],
         data["price_usd"],
         data["estimated_cost_usd"],
+        data.get("target_margin_pct", 60),
+        data.get("delivery_hours_est", 0),
+        data.get("evidence_basis", ""),
     )
     price = float(row["price_usd"])
     cost = float(row["estimated_cost_usd"])
+    hours = float(row["delivery_hours_est"])
     margin_usd = price - cost
+    margin_pct = round((margin_usd / price) * 100.0, 1) if price > 0 else 0.0
     return {
         **dict(row),
         "gross_margin_usd": round(margin_usd, 2),
-        "gross_margin_pct": round((margin_usd / price) * 100.0, 1) if price > 0 else 0.0,
+        "gross_margin_pct": margin_pct,
+        "effective_hourly_rate_usd": round(margin_usd / hours, 2) if hours > 0 else None,
+        "below_target_margin": margin_pct < float(row["target_margin_pct"]),
     }
 
 
@@ -346,11 +365,11 @@ async def create_pipeline_item(tenant_id: UUID, user_id: UUID, data: dict[str, A
                 tenant_id, public_id, stage, title, market_id, company_id, contact_id, offer_id,
                 owner_executive_id, fit_score, demand_score, budget_score, signal_score,
                 confidence, evidence_summary, source_url, estimated_value_usd, estimated_cost_usd,
-                recommended_next_action, follow_up_date, last_verified_at
+                recommended_next_action, follow_up_date, last_verified_at, is_simulated
             )
             VALUES (
                 $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
-                $14, $15, $16, $17, $18, $19, $20, $21
+                $14, $15, $16, $17, $18, $19, $20, $21, $22
             )
             RETURNING *
             """,
@@ -375,6 +394,7 @@ async def create_pipeline_item(tenant_id: UUID, user_id: UUID, data: dict[str, A
             data.get("recommended_next_action", ""),
             data.get("follow_up_date"),
             verified_at,
+            bool(data.get("is_simulated", False)),
         )
     except CheckViolationError as exc:
         raise BadRequest("Qualified leads and later stages require non-empty evidence_summary.") from exc
@@ -459,9 +479,9 @@ async def create_outreach_draft(tenant_id: UUID, user_id: UUID, data: dict[str, 
             """
             INSERT INTO growth_outreach_drafts (
                 tenant_id, pipeline_item_id, contact_id, channel, subject, subject_hash,
-                body_text, tone, status, created_by
+                body_text, tone, status, created_by, is_simulated
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'draft', $9)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'draft', $9, $10)
             RETURNING *
             """,
             tenant_id,
@@ -473,6 +493,7 @@ async def create_outreach_draft(tenant_id: UUID, user_id: UUID, data: dict[str, 
             data["body_text"],
             data.get("tone", "professional"),
             user_id,
+            bool(data.get("is_simulated", False)),
         )
     except UniqueViolationError as exc:
         raise Conflict("Duplicate outreach message to this contact already exists.", code="duplicate_outreach") from exc
@@ -610,9 +631,9 @@ async def create_revenue_entry(tenant_id: UUID, user_id: UUID, data: dict[str, A
             INSERT INTO growth_revenue_ledger (
                 tenant_id, public_id, entry_kind, pipeline_item_id, company_id,
                 description, amount_usd, cost_usd, status, due_date, renewal_date,
-                evidence_ref, recorded_by
+                evidence_ref, recorded_by, is_simulated
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
             RETURNING *
             """,
             tenant_id,
@@ -628,6 +649,7 @@ async def create_revenue_entry(tenant_id: UUID, user_id: UUID, data: dict[str, A
             data.get("renewal_date"),
             data.get("evidence_ref", ""),
             user_id,
+            bool(data.get("is_simulated", False)),
         )
     except CheckViolationError as exc:
         raise BadRequest("Collected revenue entries require verifiable payment evidence_ref.") from exc
@@ -645,20 +667,27 @@ async def create_revenue_entry(tenant_id: UUID, user_id: UUID, data: dict[str, A
     return dict(row)
 
 
-async def revenue_summary(tenant_id: UUID) -> dict[str, Any]:
-    """Strictly separate booked, invoiced, collected, receivables, renewals & gross margin."""
+async def revenue_summary(tenant_id: UUID, *, include_simulated: bool = False) -> dict[str, Any]:
+    """Strictly separate actual vs simulated AND booked, invoiced, collected, receivables & renewals."""
     await exec_service._require_company_tenant(tenant_id)
     today = date.today()
     rows = await db.fetch(
-        "SELECT entry_kind, amount_usd, cost_usd, status, due_date, renewal_date FROM growth_revenue_ledger "
-        "WHERE tenant_id = $1",
+        """
+        SELECT entry_kind, amount_usd, cost_usd, status, due_date, renewal_date, is_simulated
+        FROM growth_revenue_ledger
+        WHERE tenant_id = $1
+        """,
         tenant_id,
     )
-    booked = invoiced = collected = total_cost = receivables = renewals_due = 0.0
+    booked = invoiced = collected = total_cost = receivables = renewals_due = simulated_total = 0.0
     overdue_invoices = 0
     for r in rows:
         amt = float(r["amount_usd"])
         cost = float(r["cost_usd"])
+        if r["is_simulated"]:
+            simulated_total += amt
+            if not include_simulated:
+                continue
         if r["entry_kind"] == "booked":
             booked += amt
             total_cost += cost
@@ -676,6 +705,7 @@ async def revenue_summary(tenant_id: UUID) -> dict[str, Any]:
     gross_margin_usd = booked - total_cost
     gross_margin_pct = round((gross_margin_usd / booked) * 100.0, 1) if booked > 0 else 0.0
     return {
+        "scope": "all_including_simulated" if include_simulated else "actual_only",
         "booked_usd": round(booked, 2),
         "invoiced_usd": round(invoiced, 2),
         "collected_usd": round(collected, 2),
@@ -685,6 +715,204 @@ async def revenue_summary(tenant_id: UUID) -> dict[str, Any]:
         "estimated_cost_usd": round(total_cost, 2),
         "gross_margin_usd": round(gross_margin_usd, 2),
         "gross_margin_pct": gross_margin_pct,
+        "simulated_excluded_usd": round(simulated_total, 2) if not include_simulated else 0.0,
+    }
+
+
+async def profitability_report(tenant_id: UUID) -> dict[str, Any]:
+    """Unit economics & margin audit across offers and ACTUAL deals (excludes simulated)."""
+    offers = await list_offers(tenant_id)
+    deals = await db.fetch(
+        """
+        SELECT id, title, stage, estimated_value_usd, estimated_cost_usd, is_simulated
+        FROM growth_pipeline_items
+        WHERE tenant_id = $1 AND is_simulated = false AND stage NOT IN ('lost')
+        """,
+        tenant_id,
+    )
+    deal_rows = []
+    for d in deals:
+        val = float(d["estimated_value_usd"] or 0)
+        cost = float(d["estimated_cost_usd"] or 0)
+        margin = val - cost
+        pct = round((margin / val) * 100.0, 1) if val > 0 else 0.0
+        deal_rows.append(
+            {
+                "id": str(d["id"]),
+                "title": d["title"],
+                "stage": d["stage"],
+                "estimated_value_usd": val,
+                "estimated_cost_usd": cost,
+                "estimated_margin_usd": round(margin, 2),
+                "estimated_margin_pct": pct,
+            }
+        )
+    return {
+        "offers": offers,
+        "below_target_offers": [o for o in offers if o["below_target_margin"]],
+        "actual_pipeline_deals": deal_rows,
+        "total_actual_pipeline_margin_usd": round(sum(d["estimated_margin_usd"] for d in deal_rows), 2),
+    }
+
+
+async def list_retention(tenant_id: UUID, *, include_simulated: bool = False) -> list[dict[str, Any]]:
+    await exec_service._require_company_tenant(tenant_id)
+    today = date.today()
+    rows = await db.fetch(
+        """
+        SELECT r.*, co.name AS company_name, o.name AS offer_name,
+               (r.renewal_date IS NOT NULL AND r.renewal_date < $3 AND r.health_status <> 'churned') AS is_overdue
+        FROM growth_retention_accounts r
+        JOIN growth_companies co ON co.tenant_id = r.tenant_id AND co.id = r.company_id
+        LEFT JOIN growth_offers o ON o.tenant_id = r.tenant_id AND o.id = r.offer_id
+        WHERE r.tenant_id = $1 AND ($2::boolean OR r.is_simulated = false)
+        ORDER BY r.renewal_date NULLS LAST, r.created_at DESC
+        """,
+        tenant_id,
+        include_simulated,
+        today,
+    )
+    return [dict(r) for r in rows]
+
+
+async def create_retention(tenant_id: UUID, data: dict[str, Any]) -> dict[str, Any]:
+    await exec_service._require_company_tenant(tenant_id)
+    try:
+        row = await db.fetchrow(
+            """
+            INSERT INTO growth_retention_accounts (
+                tenant_id, company_id, offer_id, contract_value_usd, billing_cycle,
+                renewal_date, health_status, risk_reason, expansion_note, evidence_ref, is_simulated
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+            RETURNING *
+            """,
+            tenant_id,
+            data["company_id"],
+            data.get("offer_id"),
+            data["contract_value_usd"],
+            data["billing_cycle"],
+            data.get("renewal_date"),
+            data["health_status"],
+            data.get("risk_reason", ""),
+            data.get("expansion_note", ""),
+            data.get("evidence_ref", ""),
+            bool(data.get("is_simulated", False)),
+        )
+    except UniqueViolationError as exc:
+        raise Conflict("Retention record already exists for this company.") from exc
+    except ForeignKeyViolationError as exc:
+        raise BadRequest("Company or offer not found in this workspace.") from exc
+    return dict(row)
+
+
+async def update_retention(tenant_id: UUID, retention_id: UUID, patch: dict[str, Any]) -> dict[str, Any]:
+    await exec_service._require_company_tenant(tenant_id)
+    sets, args = [], [tenant_id, retention_id]
+    for col in ("health_status", "renewal_date", "risk_reason", "expansion_note", "contract_value_usd", "evidence_ref"):
+        if col in patch:
+            args.append(patch[col])
+            sets.append(f"{col} = ${len(args)}")
+    if not sets:
+        row = await db.fetchrow(
+            "SELECT * FROM growth_retention_accounts WHERE tenant_id = $1 AND id = $2", tenant_id, retention_id
+        )
+    else:
+        row = await db.fetchrow(
+            f"UPDATE growth_retention_accounts SET {', '.join(sets)} WHERE tenant_id = $1 AND id = $2 RETURNING *",
+            *args,
+        )
+    if row is None:
+        raise NotFound("Retention account not found.")
+    return dict(row)
+
+
+async def founder_revenue_brief(tenant_id: UUID) -> dict[str, Any]:
+    """Ranked highest-value actions for the founder to close REAL revenue (excludes simulated)."""
+    await exec_service._require_company_tenant(tenant_id)
+    today = date.today()
+    soon = today + timedelta(days=30)
+
+    rev = await revenue_summary(tenant_id, include_simulated=False)
+    prof = await profitability_report(tenant_id)
+    retention = await list_retention(tenant_id, include_simulated=False)
+
+    pending_outreach = await db.fetch(
+        """
+        SELECT o.id, o.subject, o.channel, ct.full_name AS contact_name
+        FROM growth_outreach_drafts o
+        LEFT JOIN growth_contacts ct ON ct.tenant_id = o.tenant_id AND ct.id = o.contact_id
+        WHERE o.tenant_id = $1 AND o.is_simulated = false AND o.status = 'pending_approval'
+        ORDER BY o.created_at ASC LIMIT 10
+        """,
+        tenant_id,
+    )
+    high_value_deals = await db.fetch(
+        """
+        SELECT id, title, stage, estimated_value_usd, recommended_next_action,
+               (fit_score + demand_score + budget_score + signal_score)::int AS score
+        FROM growth_pipeline_items
+        WHERE tenant_id = $1 AND is_simulated = false
+          AND stage IN ('qualified_lead', 'opportunity', 'proposal', 'negotiation')
+        ORDER BY estimated_value_usd DESC NULLS LAST, score DESC
+        LIMIT 10
+        """,
+        tenant_id,
+    )
+    renewals_due = [
+        r for r in retention if r["renewal_date"] and r["renewal_date"] <= soon and r["health_status"] != "churned"
+    ]
+    actions: list[dict[str, Any]] = []
+    if rev["overdue_invoices"] > 0:
+        actions.append(
+            {
+                "priority": 1,
+                "kind": "collect_receivables",
+                "title": f"Follow up on {rev['overdue_invoices']} overdue invoice(s) (${rev['receivables_usd']:.2f})",
+                "impact_usd": rev["receivables_usd"],
+            }
+        )
+    for o in pending_outreach:
+        actions.append(
+            {
+                "priority": 2,
+                "kind": "approve_outreach",
+                "title": f"Review & approve {o['channel']}: {o['subject']}",
+                "entity_id": str(o["id"]),
+            }
+        )
+    for d in high_value_deals:
+        actions.append(
+            {
+                "priority": 3,
+                "kind": "advance_deal",
+                "title": f"[{d['stage']}] {d['title']} — {d['recommended_next_action'] or 'Advance next step'}",
+                "impact_usd": float(d["estimated_value_usd"]) if d["estimated_value_usd"] is not None else None,
+                "entity_id": str(d["id"]),
+            }
+        )
+    for r in renewals_due:
+        actions.append(
+            {
+                "priority": 4,
+                "kind": "retention_renewal",
+                "title": f"Renewal due {r['renewal_date']}: {r['company_name']} ({r['health_status']})",
+                "impact_usd": float(r["contract_value_usd"]),
+            }
+        )
+    for o in prof["below_target_offers"]:
+        actions.append(
+            {
+                "priority": 5,
+                "kind": "margin_warning",
+                "title": f"Below-target margin on {o['name']}: {o['gross_margin_pct']}% < {o['target_margin_pct']}%",
+            }
+        )
+    return {
+        "actual_revenue": rev,
+        "below_target_offers_count": len(prof["below_target_offers"]),
+        "renewals_due_30d": len(renewals_due),
+        "ranked_actions": actions[:15],
     }
 
 

@@ -76,6 +76,9 @@ class OfferCreate(BaseModel):
     billing_model: BillingModel = "monthly"
     price_usd: Decimal = Field(ge=0)
     estimated_cost_usd: Decimal = Field(default=Decimal("0"), ge=0)
+    target_margin_pct: Decimal = Field(default=Decimal("60"), ge=0, le=100)
+    delivery_hours_est: Decimal = Field(default=Decimal("0"), ge=0)
+    evidence_basis: str = Field(default="", max_length=2000)
 
 
 class PipelineCreate(BaseModel):
@@ -97,6 +100,7 @@ class PipelineCreate(BaseModel):
     estimated_cost_usd: Decimal | None = Field(default=None, ge=0)
     recommended_next_action: str = Field(default="", max_length=1000)
     follow_up_date: date | None = None
+    is_simulated: bool = False
 
 
 class PipelinePatch(BaseModel):
@@ -121,6 +125,7 @@ class OutreachCreate(BaseModel):
     subject: str = Field(min_length=2, max_length=240)
     body_text: str = Field(min_length=5, max_length=8000)
     tone: str = Field(default="professional", max_length=40)
+    is_simulated: bool = False
 
 
 class RevenueEntryCreate(BaseModel):
@@ -134,3 +139,26 @@ class RevenueEntryCreate(BaseModel):
     due_date: date | None = None
     renewal_date: date | None = None
     evidence_ref: str = Field(default="", max_length=500)
+    is_simulated: bool = False
+
+
+class RetentionCreate(BaseModel):
+    company_id: UUID
+    offer_id: UUID | None = None
+    contract_value_usd: Decimal = Field(default=Decimal("0"), ge=0)
+    billing_cycle: Literal["monthly", "quarterly", "annual", "milestone"] = "monthly"
+    renewal_date: date | None = None
+    health_status: Literal["healthy", "at_risk", "expanding", "churned"] = "healthy"
+    risk_reason: str = Field(default="", max_length=1000)
+    expansion_note: str = Field(default="", max_length=1000)
+    evidence_ref: str = Field(default="", max_length=500)
+    is_simulated: bool = False
+
+
+class RetentionPatch(BaseModel):
+    health_status: Literal["healthy", "at_risk", "expanding", "churned"] | None = None
+    renewal_date: date | None = None
+    risk_reason: str | None = None
+    expansion_note: str | None = None
+    contract_value_usd: Decimal | None = Field(default=None, ge=0)
+    evidence_ref: str | None = None

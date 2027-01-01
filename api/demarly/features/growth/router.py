@@ -19,6 +19,8 @@ from .schemas import (
     OutreachCreate,
     PipelineCreate,
     PipelinePatch,
+    RetentionCreate,
+    RetentionPatch,
     RevenueEntryCreate,
 )
 
@@ -134,8 +136,33 @@ async def list_revenue(principal: Owner) -> list[dict[str, Any]]:
 
 
 @router.get("/revenue/summary")
-async def revenue_summary(principal: Owner) -> dict[str, Any]:
-    return await service.revenue_summary(principal.tenant_id)
+async def revenue_summary(principal: Owner, include_simulated: bool = Query(False)) -> dict[str, Any]:
+    return await service.revenue_summary(principal.tenant_id, include_simulated=include_simulated)
+
+
+@router.get("/profitability")
+async def profitability(principal: Owner) -> dict[str, Any]:
+    return await service.profitability_report(principal.tenant_id)
+
+
+@router.get("/founder-brief")
+async def founder_brief(principal: Owner) -> dict[str, Any]:
+    return await service.founder_revenue_brief(principal.tenant_id)
+
+
+@router.get("/retention")
+async def list_retention(principal: Owner, include_simulated: bool = Query(False)) -> list[dict[str, Any]]:
+    return await service.list_retention(principal.tenant_id, include_simulated=include_simulated)
+
+
+@router.post("/retention", status_code=201)
+async def create_retention(body: RetentionCreate, principal: Owner) -> dict[str, Any]:
+    return await service.create_retention(principal.tenant_id, body.model_dump())
+
+
+@router.patch("/retention/{retention_id}")
+async def update_retention(retention_id: UUID, body: RetentionPatch, principal: Owner) -> dict[str, Any]:
+    return await service.update_retention(principal.tenant_id, retention_id, body.model_dump(exclude_unset=True))
 
 
 @router.post("/revenue", status_code=201)
