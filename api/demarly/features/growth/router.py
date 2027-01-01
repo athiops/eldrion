@@ -16,6 +16,7 @@ from .schemas import (
     ContactCreate,
     MarketCreate,
     OfferCreate,
+    OfferPatch,
     OutreachCreate,
     PipelineCreate,
     PipelinePatch,
@@ -90,7 +91,24 @@ async def list_offers(principal: Owner) -> list[dict[str, Any]]:
 
 @router.post("/offers", status_code=201)
 async def create_offer(body: OfferCreate, principal: Owner) -> dict[str, Any]:
-    return await service.create_offer(principal.tenant_id, body.model_dump())
+    return await service.create_offer(principal.tenant_id, principal.user_id, body.model_dump())
+
+
+@router.post("/offers/seed-phase7")
+async def seed_phase7_offers(principal: Owner) -> list[dict[str, Any]]:
+    return await service.seed_phase7_offers(principal.tenant_id, principal.user_id)
+
+
+@router.patch("/offers/{offer_id}")
+async def update_offer(offer_id: UUID, body: OfferPatch, principal: Owner) -> dict[str, Any]:
+    return await service.update_offer(
+        principal.tenant_id, principal.user_id, offer_id, body.model_dump(exclude_unset=True)
+    )
+
+
+@router.post("/offers/{offer_id}/request-pricing-approval")
+async def request_offer_pricing_approval(offer_id: UUID, principal: Owner) -> dict[str, Any]:
+    return await service.request_offer_pricing_approval(principal.tenant_id, principal.user_id, offer_id)
 
 
 @router.get("/pipeline")

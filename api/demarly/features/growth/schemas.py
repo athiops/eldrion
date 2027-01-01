@@ -7,20 +7,32 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 Geography = Literal["india", "international", "global"]
 Provenance = Literal["verified", "user_provided", "ai_estimate"]
 Confidence = Literal["high", "medium", "low"]
 VerificationStatus = Literal["unverified", "verified", "stale", "invalid"]
 BillingModel = Literal["one_time", "monthly", "annual", "retainer", "milestone"]
+ServiceCategory = Literal["ai_workflow", "custom_software", "automation_integration", "advisory", "other"]
+CurrencyCode = Literal["USD", "INR"]
+PricingStatus = Literal["estimate", "benchmark_backed", "validated_market"]
 PipelineStage = Literal[
     "market", "industry", "target_company", "contact",
     "qualified_lead", "opportunity", "proposal", "negotiation", "won", "lost",
 ]
 OutreachChannel = Literal["email", "linkedin", "call_script", "proposal"]
-RevenueKind = Literal["booked", "invoiced", "collected", "renewal"]
+RevenueKind = Literal[
+    "booked", "invoiced", "collected", "renewal",
+    "refund", "operating_cost", "delivery_cost", "forecast", "proposed",
+]
 RevenueStatus = Literal["open", "partial", "paid", "overdue", "renewed", "churned"]
+
+
+class PaymentMilestone(BaseModel):
+    label: str = Field(min_length=2, max_length=160)
+    pct: Decimal = Field(gt=0, le=100)
+    trigger: str = Field(default="", max_length=240)
 
 
 class MarketCreate(BaseModel):
@@ -70,15 +82,78 @@ class ContactCreate(BaseModel):
 
 
 class OfferCreate(BaseModel):
+    package_key: str = Field(default="", max_length=100)
+    service_category: ServiceCategory = "other"
     name: str = Field(min_length=2, max_length=200)
     description: str = Field(default="", max_length=2000)
     target_segment: str = Field(default="", max_length=200)
+    icp_summary: str = Field(default="", max_length=2000)
+    target_industries: list[str] = Field(default_factory=list, max_length=20)
+    company_size_fit: str = Field(default="", max_length=200)
+    business_problem: str = Field(default="", max_length=2000)
+    buying_signals: str = Field(default="", max_length=2000)
+    customer_outcomes: str = Field(default="", max_length=2000)
+    deliverables: list[str] = Field(default_factory=list, max_length=30)
+    exclusions: list[str] = Field(default_factory=list, max_length=30)
     billing_model: BillingModel = "monthly"
+    currency: CurrencyCode = "USD"
     price_usd: Decimal = Field(ge=0)
+    price_inr: Decimal | None = Field(default=None, ge=0)
     estimated_cost_usd: Decimal = Field(default=Decimal("0"), ge=0)
+    infra_cost_usd: Decimal = Field(default=Decimal("0"), ge=0)
+    third_party_cost_usd: Decimal = Field(default=Decimal("0"), ge=0)
     target_margin_pct: Decimal = Field(default=Decimal("60"), ge=0, le=100)
     delivery_hours_est: Decimal = Field(default=Decimal("0"), ge=0)
-    evidence_basis: str = Field(default="", max_length=2000)
+    timeline_weeks: int = Field(default=0, ge=0, le=104)
+    payment_milestones: list[PaymentMilestone] = Field(default_factory=list, max_length=10)
+    delivery_risks: str = Field(default="", max_length=2000)
+    differentiation: str = Field(default="", max_length=2000)
+    pricing_status: PricingStatus = "estimate"
+    evidence_basis: str = Field(default="", max_length=4000)
+    benchmark_sources: list[str] = Field(default_factory=list, max_length=20)
+    requires_founder_approval: bool = True
+
+    @model_validator(mode="after")
+    def _validate_milestones_and_evidence(self) -> OfferCreate:
+        if self.payment_milestones:
+            total = sum(m.pct for m in self.payment_milestones)
+            if total != Decimal("100"):
+                raise ValueError(f"payment_milestones percentages must sum to 100 (got {total}).")
+        if self.pricing_status == "validated_market" and not self.evidence_basis.strip():
+            raise ValueError("validated_market pricing_status requires non-empty evidence_basis.")
+        return self
+
+
+class OfferPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    service_category: ServiceCategory | None = None
+    currency: CurrencyCode | None = None
+    price_usd: Decimal | None = Field(default=None, ge=0)
+    price_inr: Decimal | None = Field(default=None, ge=0)
+    estimated_cost_usd: Decimal | None = Field(default=None, ge=0)
+    infra_cost_usd: Decimal | None = Field(default=None, ge=0)
+    third_party_cost_usd: Decimal | None = Field(default=None, ge=0)
+    target_margin_pct: Decimal | None = Field(default=None, ge=0, le=100)
+    delivery_hours_est: Decimal | None = Field(default=None, ge=0)
+    timeline_weeks: int | None = Field(default=None, ge=0, le=104)
+    deliverables: list[str] | None = None
+    exclusions: list[str] | None = None
+    payment_milestones: list[PaymentMilestone] | None = None
+    delivery_risks: str | None = None
+    differentiation: str | None = None
+    pricing_status: PricingStatus | None = None
+    evidence_basis: str | None = None
+    benchmark_sources: list[str] | None = None
+    status: Literal["draft", "active", "retired"] | None = None
+
+    @model_validator(mode="after")
+    def _validate_milestones(self) -> OfferPatch:
+        if self.payment_milestones:
+            total = sum(m.pct for m in self.payment_milestones)
+            if total != Decimal("100"):
+                raise ValueError(f"payment_milestones percentages must sum to 100 (got {total}).")
+        return self
 
 
 class PipelineCreate(BaseModel):

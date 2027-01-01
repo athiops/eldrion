@@ -8,6 +8,7 @@ Never fabricates companies, contacts, budgets, sales, payments, or revenue.
 from __future__ import annotations
 
 import hashlib
+import json
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
@@ -22,8 +23,79 @@ from demarly.features.executives import service as exec_service
 from demarly.ids import new_public_id
 
 from .catalog import GROWTH_SPECIALISTS
+from .offers_catalog import FIRST_REVENUE_TARGET_INR, PHASE7_SERVICE_PACKAGES, PLANNING_INR_PER_USD
 
 STALE_DAYS = 90
+_FX_INR_PER_USD = float(PLANNING_INR_PER_USD)
+
+
+def _decorate_offer(row: Any) -> dict[str, Any]:
+    """Compute multi-line cost, USD & INR gross margins, hourly rate, and margin alerts."""
+    d = dict(row)
+    price_usd = float(d["price_usd"])
+    labor_cost_usd = float(d["estimated_cost_usd"])
+    infra_cost_usd = float(d.get("infra_cost_usd") or 0)
+    third_party_cost_usd = float(d.get("third_party_cost_usd") or 0)
+    total_cost_usd = labor_cost_usd + infra_cost_usd + third_party_cost_usd
+    hours = float(d.get("delivery_hours_est") or 0)
+    target_m = float(d["target_margin_pct"])
+
+    margin_usd = price_usd - total_cost_usd
+    margin_pct = round((margin_usd / price_usd) * 100.0, 1) if price_usd > 0 else 0.0
+    eff_hourly_usd = round(margin_usd / hours, 2) if hours > 0 else None
+
+    price_inr_raw = d.get("price_inr")
+    price_inr = float(price_inr_raw) if price_inr_raw is not None else None
+    cost_inr_est = round(total_cost_usd * _FX_INR_PER_USD, 2)
+    margin_inr: float | None = None
+    margin_inr_pct: float | None = None
+    eff_hourly_inr: float | None = None
+    below_target_inr = False
+    if price_inr is not None:
+        margin_inr = round(price_inr - cost_inr_est, 2)
+        margin_inr_pct = round((margin_inr / price_inr) * 100.0, 1) if price_inr > 0 else 0.0
+        eff_hourly_inr = round(margin_inr / hours, 2) if hours > 0 else None
+        below_target_inr = margin_inr_pct < target_m
+
+    raw_milestones = d.get("payment_milestones")
+    if isinstance(raw_milestones, str):
+        try:
+            d["payment_milestones"] = json.loads(raw_milestones)
+        except ValueError:
+            d["payment_milestones"] = []
+
+    return {
+        **d,
+        "labor_cost_usd": round(labor_cost_usd, 2),
+        "infra_cost_usd": round(infra_cost_usd, 2),
+        "third_party_cost_usd": round(third_party_cost_usd, 2),
+        "total_cost_usd": round(total_cost_usd, 2),
+        "gross_margin_usd": round(margin_usd, 2),
+        "gross_margin_pct": margin_pct,
+        "effective_hourly_rate_usd": eff_hourly_usd,
+        "estimated_cost_inr_planning": cost_inr_est,
+        "gross_margin_inr": margin_inr,
+        "gross_margin_inr_pct": margin_inr_pct,
+        "effective_hourly_rate_inr": eff_hourly_inr,
+        "fx_planning_inr_per_usd": _FX_INR_PER_USD,
+        "below_target_margin": (margin_pct < target_m) or below_target_inr,
+    }
+
+
+def _serialize_milestones(milestones: list[Any] | None) -> str:
+    if not milestones:
+        return "[]"
+    out = []
+    for m in milestones:
+        if isinstance(m, dict):
+            out.append(
+                {
+                    "label": str(m["label"]).strip(),
+                    "pct": float(m["pct"]),
+                    "trigger": str(m.get("trigger", "")).strip(),
+                }
+            )
+    return json.dumps(out)
 
 
 def _normalize_domain(website: str) -> str:
@@ -271,78 +343,242 @@ async def create_contact(tenant_id: UUID, data: dict[str, Any]) -> dict[str, Any
 async def list_offers(tenant_id: UUID) -> list[dict[str, Any]]:
     await exec_service._require_company_tenant(tenant_id)
     rows = await db.fetch(
-        "SELECT * FROM growth_offers WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 100",
-        tenant_id,
-    )
-    out = []
-    for r in rows:
-        price = float(r["price_usd"])
-        cost = float(r["estimated_cost_usd"])
-        hours = float(r["delivery_hours_est"])
-        target_m = float(r["target_margin_pct"])
-        margin_usd = price - cost
-        margin_pct = round((margin_usd / price) * 100.0, 1) if price > 0 else 0.0
-        eff_hourly = round(margin_usd / hours, 2) if hours > 0 else None
-        out.append(
-            {
-                **dict(r),
-                "gross_margin_usd": round(margin_usd, 2),
-                "gross_margin_pct": margin_pct,
-                "effective_hourly_rate_usd": eff_hourly,
-                "below_target_margin": margin_pct < target_m,
-            }
-        )
-    return out
-
-
-async def create_offer(tenant_id: UUID, data: dict[str, Any]) -> dict[str, Any]:
-    await exec_service._require_company_tenant(tenant_id)
-    row = await db.fetchrow(
         """
-        INSERT INTO growth_offers (
-            tenant_id, name, description, target_segment, billing_model,
-            price_usd, estimated_cost_usd, target_margin_pct, delivery_hours_est, evidence_basis
-        )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-        RETURNING *
+        SELECT o.*, d.status AS pricing_decision_status
+        FROM growth_offers o
+        LEFT JOIN exec_decisions d ON d.tenant_id = o.tenant_id AND d.id = o.pricing_decision_id
+        WHERE o.tenant_id = $1
+        ORDER BY o.created_at DESC
+        LIMIT 100
         """,
         tenant_id,
-        data["name"].strip(),
-        data.get("description", ""),
-        data.get("target_segment", ""),
-        data["billing_model"],
-        data["price_usd"],
-        data["estimated_cost_usd"],
-        data.get("target_margin_pct", 60),
-        data.get("delivery_hours_est", 0),
-        data.get("evidence_basis", ""),
     )
-    price = float(row["price_usd"])
-    cost = float(row["estimated_cost_usd"])
-    hours = float(row["delivery_hours_est"])
-    margin_usd = price - cost
-    margin_pct = round((margin_usd / price) * 100.0, 1) if price > 0 else 0.0
+    return [_decorate_offer(r) for r in rows]
+
+
+async def create_offer(tenant_id: UUID, user_id: UUID | None, data: dict[str, Any]) -> dict[str, Any]:
+    await exec_service._require_company_tenant(tenant_id)
+    milestones_json = _serialize_milestones(data.get("payment_milestones"))
+    try:
+        row = await db.fetchrow(
+            """
+            INSERT INTO growth_offers (
+                tenant_id, package_key, service_category, name, description, target_segment,
+                icp_summary, target_industries, company_size_fit, business_problem,
+                buying_signals, customer_outcomes, deliverables, exclusions,
+                billing_model, currency, price_usd, price_inr,
+                estimated_cost_usd, infra_cost_usd, third_party_cost_usd,
+                target_margin_pct, delivery_hours_est, timeline_weeks, payment_milestones,
+                delivery_risks, differentiation, pricing_status, evidence_basis,
+                benchmark_sources, requires_founder_approval
+            )
+            VALUES (
+                $1, $2, $3, $4, $5, $6,
+                $7, $8, $9, $10,
+                $11, $12, $13, $14,
+                $15, $16, $17, $18,
+                $19, $20, $21,
+                $22, $23, $24, $25::jsonb,
+                $26, $27, $28, $29,
+                $30, $31
+            )
+            RETURNING *
+            """,
+            tenant_id,
+            (data.get("package_key") or "").strip(),
+            data.get("service_category", "other"),
+            data["name"].strip(),
+            data.get("description", ""),
+            data.get("target_segment", ""),
+            data.get("icp_summary", ""),
+            list(data.get("target_industries") or []),
+            data.get("company_size_fit", ""),
+            data.get("business_problem", ""),
+            data.get("buying_signals", ""),
+            data.get("customer_outcomes", ""),
+            list(data.get("deliverables") or []),
+            list(data.get("exclusions") or []),
+            data["billing_model"],
+            data.get("currency", "USD"),
+            data["price_usd"],
+            data.get("price_inr"),
+            data["estimated_cost_usd"],
+            data.get("infra_cost_usd", 0),
+            data.get("third_party_cost_usd", 0),
+            data.get("target_margin_pct", 60),
+            data.get("delivery_hours_est", 0),
+            data.get("timeline_weeks", 0),
+            milestones_json,
+            data.get("delivery_risks", ""),
+            data.get("differentiation", ""),
+            data.get("pricing_status", "estimate"),
+            data.get("evidence_basis", ""),
+            list(data.get("benchmark_sources") or []),
+            bool(data.get("requires_founder_approval", True)),
+        )
+    except UniqueViolationError as exc:
+        raise Conflict("An offer with this package_key already exists.", code="duplicate_offer_key") from exc
+    except CheckViolationError as exc:
+        raise BadRequest("Validated market pricing requires non-empty evidence_basis and valid costs.") from exc
+    decorated = _decorate_offer(row)
     await log_activity(
         tenant_id,
         actor_type="user",
-        actor_id=None,
+        actor_id=user_id,
         action="growth.offer.created",
         entity_type="growth_offer",
         entity_id=row["id"],
         details={
             "name": row["name"],
-            "price_usd": price,
-            "estimated_cost_usd": cost,
-            "gross_margin_pct": margin_pct,
+            "package_key": row["package_key"],
+            "price_usd": float(row["price_usd"]),
+            "price_inr": float(row["price_inr"]) if row["price_inr"] is not None else None,
+            "total_cost_usd": decorated["total_cost_usd"],
+            "gross_margin_pct": decorated["gross_margin_pct"],
+            "pricing_status": row["pricing_status"],
         },
     )
-    return {
-        **dict(row),
-        "gross_margin_usd": round(margin_usd, 2),
-        "gross_margin_pct": margin_pct,
-        "effective_hourly_rate_usd": round(margin_usd / hours, 2) if hours > 0 else None,
-        "below_target_margin": margin_pct < float(row["target_margin_pct"]),
-    }
+    return decorated
+
+
+async def seed_phase7_offers(tenant_id: UUID, user_id: UUID) -> list[dict[str, Any]]:
+    """Idempotently seed the 3 canonical Phase 7 service packages without overwriting edited offers."""
+    await exec_service._require_company_tenant(tenant_id)
+    results: list[dict[str, Any]] = []
+    for pkg in PHASE7_SERVICE_PACKAGES:
+        existing = await db.fetchrow(
+            "SELECT * FROM growth_offers WHERE tenant_id = $1 AND package_key = $2",
+            tenant_id,
+            pkg["package_key"],
+        )
+        if existing is not None:
+            results.append(_decorate_offer(existing))
+        else:
+            results.append(await create_offer(tenant_id, user_id, dict(pkg)))
+    return results
+
+
+async def update_offer(
+    tenant_id: UUID, user_id: UUID, offer_id: UUID, patch: dict[str, Any]
+) -> dict[str, Any]:
+    """Update an offer and reset pricing_approval_status to draft if price/cost/currency changes."""
+    await exec_service._require_company_tenant(tenant_id)
+    price_sensitive = any(
+        k in patch
+        for k in ("price_usd", "price_inr", "currency", "estimated_cost_usd", "infra_cost_usd", "third_party_cost_usd")
+    )
+    sets: list[str] = []
+    args: list[Any] = [tenant_id, offer_id]
+    scalar_cols = (
+        "name", "description", "service_category", "currency", "price_usd", "price_inr",
+        "estimated_cost_usd", "infra_cost_usd", "third_party_cost_usd", "target_margin_pct",
+        "delivery_hours_est", "timeline_weeks", "deliverables", "exclusions",
+        "delivery_risks", "differentiation", "pricing_status", "evidence_basis",
+        "benchmark_sources", "status",
+    )
+    for col in scalar_cols:
+        if col in patch:
+            args.append(patch[col])
+            sets.append(f"{col} = ${len(args)}")
+    if "payment_milestones" in patch:
+        args.append(_serialize_milestones(patch["payment_milestones"]))
+        sets.append(f"payment_milestones = ${len(args)}::jsonb")
+    if price_sensitive:
+        sets.append("pricing_approval_status = 'draft'")
+        sets.append("pricing_decision_id = NULL")
+    if not sets:
+        row = await db.fetchrow(
+            "SELECT * FROM growth_offers WHERE tenant_id = $1 AND id = $2", tenant_id, offer_id
+        )
+    else:
+        try:
+            row = await db.fetchrow(
+                f"UPDATE growth_offers SET {', '.join(sets)} WHERE tenant_id = $1 AND id = $2 RETURNING *",
+                *args,
+            )
+        except CheckViolationError as exc:
+            raise BadRequest("Offer update violates pricing evidence or non-negative cost constraints.") from exc
+    if row is None:
+        raise NotFound("Service offer not found.")
+    decorated = _decorate_offer(row)
+    await log_activity(
+        tenant_id,
+        actor_type="user",
+        actor_id=user_id,
+        action="growth.offer.updated",
+        entity_type="growth_offer",
+        entity_id=offer_id,
+        details={
+            "price_sensitive_reset": price_sensitive,
+            "gross_margin_pct": decorated["gross_margin_pct"],
+            "pricing_approval_status": row["pricing_approval_status"],
+        },
+    )
+    return decorated
+
+
+async def request_offer_pricing_approval(tenant_id: UUID, user_id: UUID, offer_id: UUID) -> dict[str, Any]:
+    """Create a locked `finance` founder decision before finalizing offer pricing or discounts."""
+    await exec_service.ensure_executive_office(tenant_id, user_id)
+    offer = await db.fetchrow(
+        "SELECT * FROM growth_offers WHERE tenant_id = $1 AND id = $2", tenant_id, offer_id
+    )
+    if offer is None:
+        raise NotFound("Service offer not found.")
+    decorated = _decorate_offer(offer)
+    cfo_id = await db.fetchval(
+        "SELECT id FROM exec_executives WHERE tenant_id = $1 AND role_key = 'cfo'", tenant_id
+    )
+    inr_line = (
+        f"INR {float(offer['price_inr']):,.0f} (margin {decorated['gross_margin_inr_pct']}%)"
+        if offer["price_inr"] is not None
+        else "INR N/A"
+    )
+    decision = await exec_service.create_decision(
+        tenant_id,
+        user_id,
+        {
+            "requesting_executive_id": cfo_id,
+            "category": "finance",
+            "title": f"Approve service pricing: {offer['name'][:140]}",
+            "summary": (
+                f"USD ${float(offer['price_usd']):,.2f} (total cost ${decorated['total_cost_usd']:,.2f}, "
+                f"margin {decorated['gross_margin_pct']}%) | {inr_line}. "
+                f"Pricing status: {offer['pricing_status']}."
+            ),
+            "justification": (
+                "Final commercial pricing, payment milestones, and margin floor require founder approval."
+            ),
+            "evidence_refs": [f"offer:{offer['id']}"],
+            "assumptions": [offer["evidence_basis"][:400]] if offer["evidence_basis"] else [],
+            "expected_benefits": "Enable compliant proposal generation with approved pricing floors.",
+            "risks": offer["delivery_risks"][:400] or "Unvalidated willingness-to-pay or margin erosion.",
+            "conflicting_positions": [],
+            "required_action": "Approve or reject this service package pricing.",
+            "requires_founder_approval": True,
+        },
+    )
+    updated = await db.fetchrow(
+        """
+        UPDATE growth_offers
+        SET pricing_decision_id = $3, pricing_approval_status = 'pending_approval'
+        WHERE tenant_id = $1 AND id = $2
+        RETURNING *
+        """,
+        tenant_id,
+        offer_id,
+        decision["id"],
+    )
+    await log_activity(
+        tenant_id,
+        actor_type="user",
+        actor_id=user_id,
+        action="growth.offer.pricing_approval_requested",
+        entity_type="growth_offer",
+        entity_id=offer_id,
+        details={"decision_id": str(decision["id"])},
+    )
+    return {**_decorate_offer(updated), "pricing_decision_status": decision["status"]}
 
 
 async def list_pipeline(
@@ -675,7 +911,7 @@ async def create_revenue_entry(tenant_id: UUID, user_id: UUID, data: dict[str, A
             bool(data.get("is_simulated", False)),
         )
     except CheckViolationError as exc:
-        raise BadRequest("Collected revenue entries require verifiable payment evidence_ref.") from exc
+        raise BadRequest("Collected revenue and refund entries require verifiable evidence_ref.") from exc
     except ForeignKeyViolationError as exc:
         raise BadRequest("Referenced pipeline item or company not found.") from exc
     await log_activity(
@@ -691,7 +927,7 @@ async def create_revenue_entry(tenant_id: UUID, user_id: UUID, data: dict[str, A
 
 
 async def revenue_summary(tenant_id: UUID, *, include_simulated: bool = False) -> dict[str, Any]:
-    """Strictly separate actual vs simulated AND booked, invoiced, collected, receivables & renewals."""
+    """Strictly separate actual vs simulated AND every Phase 7 financial category."""
     await exec_service._require_company_tenant(tenant_id)
     today = date.today()
     rows = await db.fetch(
@@ -702,7 +938,8 @@ async def revenue_summary(tenant_id: UUID, *, include_simulated: bool = False) -
         """,
         tenant_id,
     )
-    booked = invoiced = collected = total_cost = receivables = renewals_due = simulated_total = 0.0
+    forecast = proposed = booked = invoiced = collected = refunds = 0.0
+    delivery_cost = operating_cost = booked_cost_est = receivables = renewals_due = simulated_total = 0.0
     overdue_invoices = 0
     for r in rows:
         amt = float(r["amount_usd"])
@@ -711,33 +948,63 @@ async def revenue_summary(tenant_id: UUID, *, include_simulated: bool = False) -
             simulated_total += amt
             if not include_simulated:
                 continue
-        if r["entry_kind"] == "booked":
+        kind = r["entry_kind"]
+        if kind == "forecast":
+            forecast += amt
+        elif kind == "proposed":
+            proposed += amt
+        elif kind == "booked":
             booked += amt
-            total_cost += cost
-        elif r["entry_kind"] == "invoiced":
+            booked_cost_est += cost
+        elif kind == "invoiced":
             invoiced += amt
             if r["status"] in ("open", "partial", "overdue"):
                 receivables += amt
                 if r["due_date"] and r["due_date"] < today:
                     overdue_invoices += 1
-        elif r["entry_kind"] == "collected":
+        elif kind == "collected":
             collected += amt
-        elif r["entry_kind"] == "renewal" and r["status"] in ("open", "overdue"):
+        elif kind == "refund":
+            refunds += amt
+        elif kind == "delivery_cost":
+            delivery_cost += amt
+        elif kind == "operating_cost":
+            operating_cost += amt
+        elif kind == "renewal" and r["status"] in ("open", "overdue"):
             renewals_due += amt
 
-    gross_margin_usd = booked - total_cost
+    net_collected = collected - refunds
+    actual_gross_profit = net_collected - delivery_cost
+    actual_net_profit = actual_gross_profit - operating_cost
+    gross_margin_usd = booked - booked_cost_est
     gross_margin_pct = round((gross_margin_usd / booked) * 100.0, 1) if booked > 0 else 0.0
+    target_inr = float(FIRST_REVENUE_TARGET_INR)
+    net_collected_inr_est = round(net_collected * _FX_INR_PER_USD, 2)
     return {
         "scope": "all_including_simulated" if include_simulated else "actual_only",
+        "forecast_usd": round(forecast, 2),
+        "proposed_usd": round(proposed, 2),
         "booked_usd": round(booked, 2),
         "invoiced_usd": round(invoiced, 2),
         "collected_usd": round(collected, 2),
+        "refunds_usd": round(refunds, 2),
+        "net_collected_usd": round(net_collected, 2),
         "receivables_usd": round(receivables, 2),
         "overdue_invoices": overdue_invoices,
         "renewals_open_usd": round(renewals_due, 2),
-        "estimated_cost_usd": round(total_cost, 2),
+        "estimated_cost_usd": round(booked_cost_est, 2),
+        "delivery_cost_usd": round(delivery_cost, 2),
+        "operating_cost_usd": round(operating_cost, 2),
         "gross_margin_usd": round(gross_margin_usd, 2),
         "gross_margin_pct": gross_margin_pct,
+        "actual_gross_profit_usd": round(actual_gross_profit, 2),
+        "actual_net_profit_usd": round(actual_net_profit, 2),
+        "first_revenue_target_inr": target_inr,
+        "net_collected_inr_planning_est": net_collected_inr_est,
+        "target_progress_pct": round(min(100.0, (net_collected_inr_est / target_inr) * 100.0), 1)
+        if target_inr > 0
+        else 0.0,
+        "fx_planning_inr_per_usd": _FX_INR_PER_USD,
         "simulated_excluded_usd": round(simulated_total, 2) if not include_simulated else 0.0,
     }
 

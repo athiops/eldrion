@@ -36,16 +36,27 @@ interface FounderBrief {
 
 interface OfferRow {
   id: string;
+  package_key?: string;
+  service_category?: string;
   name: string;
   billing_model: string;
   price_usd: string;
+  price_inr?: string | null;
   estimated_cost_usd: string;
+  infra_cost_usd?: number;
+  third_party_cost_usd?: number;
+  total_cost_usd?: number;
   target_margin_pct: string;
   delivery_hours_est: string;
+  timeline_weeks?: number;
   gross_margin_usd: number;
   gross_margin_pct: number;
+  gross_margin_inr?: number | null;
+  gross_margin_inr_pct?: number | null;
   effective_hourly_rate_usd: number | null;
   below_target_margin: boolean;
+  pricing_status?: string;
+  pricing_approval_status?: string;
   evidence_basis: string;
 }
 
@@ -137,6 +148,30 @@ export function GrowthRevenueView() {
     }
   };
 
+  const seedPhase7Packages = async () => {
+    setErr(null);
+    setMsg(null);
+    try {
+      await api.post("/growth/offers/seed-phase7");
+      setMsg("Three Phase 7 benchmark-backed service packages ready.");
+      await Promise.all([offers.mutate(), brief.mutate()]);
+    } catch (error) {
+      setErr(isApiError(error) ? error.message : "Could not seed service packages.");
+    }
+  };
+
+  const requestOfferApproval = async (id: string) => {
+    setErr(null);
+    setMsg(null);
+    try {
+      await api.post(`/growth/offers/${encodeURIComponent(id)}/request-pricing-approval`);
+      setMsg("Offer pricing submitted to Founder Decision Center (finance lock).");
+      await offers.mutate();
+    } catch (error) {
+      setErr(isApiError(error) ? error.message : "Could not request pricing approval.");
+    }
+  };
+
   const rev = brief.data?.actual_revenue;
 
   return (
@@ -211,9 +246,14 @@ export function GrowthRevenueView() {
         <TabsPanel value="offers" className="flex flex-col gap-4">
           <Panel>
             <PanelHeader>
-              <div>
-                <PanelTitle>Service Offers &amp; Unit Economics</PanelTitle>
-                <PanelDescription>Price, estimated delivery cost, gross margin, and effective hourly rate.</PanelDescription>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <PanelTitle>Service Offers &amp; Unit Economics</PanelTitle>
+                  <PanelDescription>USD &amp; INR prices, multi-line costs (labor + infra + third-party), gross margin, and approval status.</PanelDescription>
+                </div>
+                <Button type="button" size="sm" variant="secondary" onClick={() => void seedPhase7Packages()}>
+                  Seed Phase 7 packages
+                </Button>
               </div>
             </PanelHeader>
             <PanelBody className="flex flex-col gap-4">
@@ -234,24 +274,57 @@ export function GrowthRevenueView() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>Offer</TableHead>
-                      <TableHead>Price</TableHead>
-                      <TableHead>Est. cost</TableHead>
+                      <TableHead>Price (USD / INR)</TableHead>
+                      <TableHead>Total cost</TableHead>
                       <TableHead>Gross margin</TableHead>
-                      <TableHead>Eff. $/hr</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Approval</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {offers.data.map((o) => (
                       <TableRow key={o.id}>
-                        <TableCell className="font-medium text-foreground">{o.name}</TableCell>
-                        <TableCell className="tabular">${Number(o.price_usd).toLocaleString()}</TableCell>
-                        <TableCell className="tabular">${Number(o.estimated_cost_usd).toLocaleString()}</TableCell>
+                        <TableCell>
+                          <div className="font-medium text-foreground">{o.name}</div>
+                          {o.timeline_weeks ? (
+                            <div className="text-caption text-muted-foreground">{o.timeline_weeks} wk · {o.delivery_hours_est} h</div>
+                          ) : null}
+                        </TableCell>
+                        <TableCell className="tabular">
+                          <div>${Number(o.price_usd).toLocaleString()}</div>
+                          {o.price_inr ? (
+                            <div className="text-caption text-muted-foreground">₹{Number(o.price_inr).toLocaleString("en-IN")}</div>
+                          ) : null}
+                        </TableCell>
+                        <TableCell className="tabular">
+                          <div>${Number(o.total_cost_usd ?? o.estimated_cost_usd).toLocaleString()}</div>
+                          {(o.infra_cost_usd || o.third_party_cost_usd) ? (
+                            <div className="text-caption text-muted-foreground">
+                              L ${Number(o.estimated_cost_usd)} · I ${o.infra_cost_usd ?? 0} · 3P ${o.third_party_cost_usd ?? 0}
+                            </div>
+                          ) : null}
+                        </TableCell>
                         <TableCell>
                           <Badge variant={o.below_target_margin ? "attention" : "strong"}>
-                            {o.gross_margin_pct}% (${o.gross_margin_usd.toLocaleString()})
+                            {o.gross_margin_pct}% USD{o.gross_margin_inr_pct != null ? ` / ${o.gross_margin_inr_pct}% INR` : ""}
                           </Badge>
                         </TableCell>
-                        <TableCell className="tabular">{o.effective_hourly_rate_usd !== null ? `$${o.effective_hourly_rate_usd}` : "—"}</TableCell>
+                        <TableCell>
+                          <Badge variant={o.pricing_status === "validated_market" ? "strong" : "neutral"}>
+                            {o.pricing_status ?? "estimate"}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          {o.pricing_approval_status === "pending_approval" ? (
+                            <StatusPill status="pending" variant="plain" />
+                          ) : o.pricing_approval_status === "approved" ? (
+                            <StatusPill status="approved" variant="plain" />
+                          ) : (
+                            <Button size="sm" variant="secondary" onClick={() => void requestOfferApproval(o.id)}>
+                              Request approval
+                            </Button>
+                          )}
+                        </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
