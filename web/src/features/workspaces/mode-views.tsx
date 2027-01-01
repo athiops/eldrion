@@ -116,6 +116,7 @@ export function CommandView() {
               <PanelTitle>Shared platform modules</PanelTitle>
             </PanelHeader>
             <PanelBody className="flex flex-wrap gap-2">
+              <Link href="/hq" className={buttonVariants({ variant: "secondary", size: "sm" })}>Executive Office</Link>
               <Link href="/desk" className={buttonVariants({ variant: "secondary", size: "sm" })}>Desk</Link>
               <Link href="/agents" className={buttonVariants({ variant: "secondary", size: "sm" })}>Agents</Link>
               <Link href="/connectors" className={buttonVariants({ variant: "secondary", size: "sm" })}>Connectors &amp; approvals</Link>

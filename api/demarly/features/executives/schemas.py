@@ -1,8 +1,9 @@
-"""Pydantic schemas for Eldrion Phase 3: Executive Office, Departments, OKRs, Coordination, Decisions."""
+"""Pydantic schemas for Eldrion Phases 3 & 4: Executive Office, Revisions, Departments, OKRs,
+Workforce, Bounded DAG Coordination, Live Execution, Deliverables, Alerts & Decision Center."""
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
@@ -10,6 +11,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 RoleKey = Literal["ceo", "coo", "cto", "cfo", "cmo", "cpo", "cro", "cso", "chro"]
+ProviderKind = Literal["workspace_default", "openai_compatible", "openrouter", "anthropic_compatible"]
 DecisionCategory = Literal[
     "strategy", "operational", "engineering", "finance", "legal", "hiring",
     "external_comms", "publishing", "destructive", "product_launch", "marketing", "risk",
@@ -22,6 +24,11 @@ StepStatus = Literal[
     "verified", "conflict", "failed", "timed_out", "cancelled", "escalated",
 ]
 Confidence = Literal["high", "medium", "low"]
+DeliverableKind = Literal[
+    "research_report", "strategy_doc", "tech_spec", "product_requirements",
+    "marketing_plan", "financial_analysis", "project_plan", "executive_report",
+]
+DeliverableStatus = Literal["draft", "in_review", "approved", "archived"]
 
 
 class ExecutiveRevisionOut(BaseModel):
@@ -37,7 +44,12 @@ class ExecutiveRevisionOut(BaseModel):
     policy_domain: str
     can_delegate_to: list[str]
     bound_agent_id: UUID | None
+    provider_kind: str = "workspace_default"
+    model_name: str | None = None
     model_profile_ref: str | None
+    change_note: str = ""
+    restored_from_revision_id: UUID | None = None
+    created_by: UUID | None = None
     created_at: datetime
 
 
@@ -56,8 +68,22 @@ class ExecutiveOut(BaseModel):
 class ExecutiveRevisionCreate(BaseModel):
     mandate: str | None = Field(default=None, min_length=5, max_length=4000)
     bound_agent_id: UUID | None = None
+    provider_kind: ProviderKind | None = None
+    model_name: str | None = Field(default=None, max_length=200)
     model_profile_ref: str | None = Field(default=None, max_length=200)
     can_delegate_to: list[RoleKey] | None = None
+    change_note: str = Field(default="", max_length=500)
+
+
+class RevisionActivateIn(BaseModel):
+    change_note: str = Field(default="Activated historical revision", max_length=500)
+
+
+class DepartmentPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    description: str | None = Field(default=None, max_length=1000)
+    owner_executive_id: UUID | None = None
+    status: Literal["active", "paused"] | None = None
 
 
 class AgentAssignmentIn(BaseModel):
@@ -95,18 +121,29 @@ class ObjectiveCreate(BaseModel):
     title: str = Field(min_length=2, max_length=240)
     description: str = Field(default="", max_length=4000)
     review_period: str = Field(default="2027-Q1", max_length=32)
+    owner_executive_id: UUID | None = None
     linked_project_id: UUID | None = None
+    linked_milestone_id: UUID | None = None
+    due_date: date | None = None
     risks: str = ""
     blockers: str = ""
     dependencies_note: str = ""
 
 
 class ObjectivePatch(BaseModel):
+    title: str | None = Field(default=None, min_length=2, max_length=240)
+    description: str | None = Field(default=None, max_length=4000)
+    review_period: str | None = Field(default=None, max_length=32)
+    owner_executive_id: UUID | None = None
+    linked_project_id: UUID | None = None
+    linked_milestone_id: UUID | None = None
+    due_date: date | None = None
     status: ObjectiveStatus | None = None
     risks: str | None = None
     blockers: str | None = None
     dependencies_note: str | None = None
     evidence_summary: str | None = None
+    note: str = Field(default="", max_length=500)
 
 
 class KeyResultCreate(BaseModel):
@@ -116,13 +153,22 @@ class KeyResultCreate(BaseModel):
     current_value: Decimal = Decimal("0")
     target_value: Decimal = Decimal("1")
     linked_task_id: UUID | None = None
+    due_date: date | None = None
+    notes: str = Field(default="", max_length=2000)
     evidence_ref: str = ""
 
 
 class KeyResultPatch(BaseModel):
+    title: str | None = Field(default=None, min_length=2, max_length=240)
+    metric_unit: str | None = Field(default=None, max_length=40)
+    target_value: Decimal | None = None
     current_value: Decimal | None = None
+    linked_task_id: UUID | None = None
+    due_date: date | None = None
+    notes: str | None = None
     status: KeyResultStatus | None = None
     evidence_ref: str | None = None
+    note: str = Field(default="", max_length=500)
 
 
 class CoordinationRunCreate(BaseModel):
@@ -132,6 +178,8 @@ class CoordinationRunCreate(BaseModel):
     max_steps: int = Field(default=12, ge=1, le=30)
     max_retries: int = Field(default=2, ge=0, le=5)
     delegation_timeout_seconds: int = Field(default=600, ge=30, le=86400)
+    execution_budget_tokens: int = Field(default=50000, ge=1000, le=1000000)
+    idempotency_key: str | None = Field(default=None, max_length=120)
 
 
 class CoordinationStepCreate(BaseModel):
@@ -141,6 +189,8 @@ class CoordinationStepCreate(BaseModel):
     to_agent_id: UUID | None = None
     instruction: str = Field(min_length=3, max_length=4000)
     dispatch_handoff: bool = False
+    delegated_scopes: list[str] = Field(default_factory=list, max_length=20)
+    idempotency_key: str | None = Field(default=None, max_length=120)
 
 
 class CoordinationStepResultIn(BaseModel):
@@ -155,6 +205,15 @@ class CoordinationStepResultIn(BaseModel):
     confidence: Confidence | None = None
     result_summary: str = Field(default="", max_length=4000)
     error: str = Field(default="", max_length=2000)
+
+
+class ExecuteRunIn(BaseModel):
+    roles: list[RoleKey] = Field(default_factory=lambda: ["cto", "cpo", "cmo", "cfo", "coo"], max_length=8)
+    query: str = Field(default="", max_length=300)
+    background: bool = False
+    create_deliverable: bool = True
+    deliverable_kind: DeliverableKind = "strategy_doc"
+    propose_decision: bool = True
 
 
 class DecisionCreate(BaseModel):
@@ -186,3 +245,22 @@ class ReportGenerateIn(BaseModel):
     period: str = Field(default="2027-Q1", max_length=32)
     kind: Literal["department_brief", "ceo_consolidation", "escalation"] = "department_brief"
     query: str = Field(default="company priorities", max_length=300)
+
+
+class DeliverableCreate(BaseModel):
+    kind: DeliverableKind
+    title: str = Field(min_length=2, max_length=240)
+    summary: str = Field(default="", max_length=1000)
+    body_markdown: str = Field(default="", max_length=50000)
+    provenance_citations: list[dict[str, Any]] = Field(default_factory=list)
+    author_executive_id: UUID | None = None
+    department_id: UUID | None = None
+    run_id: UUID | None = None
+    linked_project_id: UUID | None = None
+
+
+class DeliverablePatch(BaseModel):
+    title: str | None = Field(default=None, min_length=2, max_length=240)
+    summary: str | None = Field(default=None, max_length=1000)
+    body_markdown: str | None = Field(default=None, max_length=50000)
+    status: DeliverableStatus | None = None

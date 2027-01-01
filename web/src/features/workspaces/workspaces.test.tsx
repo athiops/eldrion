@@ -18,10 +18,30 @@ vi.mock("@/features/intelligence/hooks", () => ({
 
 vi.mock("@/features/executives/hooks", () => ({
   useExecutives: () => ({ data: [], isLoading: false, mutate: vi.fn() }),
+  useProviderStatus: () => ({
+    data: { configured: false, source: "none", mode: "rules", base_url: null, default_model: null, has_api_key: false },
+    isLoading: false,
+    mutate: vi.fn(),
+  }),
+  useExecutiveRevisions: () => ({ data: [], isLoading: false, mutate: vi.fn() }),
   useDepartments: () => ({ data: [], isLoading: false, mutate: vi.fn() }),
-  useDecisionCenter: () => ({ data: { decisions: [], connector_approvals: [], pending_total: 0 }, mutate: vi.fn() }),
-  useCoordinationRuns: () => ({ data: [], mutate: vi.fn() }),
-  useExecutiveReports: () => ({ data: [], mutate: vi.fn() }),
+  useObjectives: () => ({ data: [], isLoading: false, mutate: vi.fn() }),
+  useDecisionCenter: () => ({
+    data: {
+      decisions: [],
+      connector_approvals: [],
+      pending_decisions_count: 0,
+      pending_connector_approvals_count: 0,
+      pending_total: 0,
+    },
+    isLoading: false,
+    mutate: vi.fn(),
+  }),
+  useCoordinationRuns: () => ({ data: [], isLoading: false, mutate: vi.fn() }),
+  useExecutiveReports: () => ({ data: [], isLoading: false, mutate: vi.fn() }),
+  useWorkforce: () => ({ data: [], isLoading: false, mutate: vi.fn() }),
+  useDeliverables: () => ({ data: [], isLoading: false, mutate: vi.fn() }),
+  useOperationalAlerts: () => ({ data: [], isLoading: false, mutate: vi.fn() }),
 }));
 
 vi.mock("./hooks", () => ({
