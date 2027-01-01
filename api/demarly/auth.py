@@ -34,6 +34,11 @@ class Principal:
     user_id: UUID
     tenant_id: UUID
     email: str
+    home_tenant_id: UUID | None = None
+
+    @property
+    def primary_tenant_id(self) -> UUID:
+        return self.home_tenant_id or self.tenant_id
 
 
 class AuthBackend(Protocol):
@@ -142,10 +147,65 @@ def get_auth_backend() -> AuthBackend:
     return _BACKENDS[get_settings().auth_mode]
 
 
+async def _apply_active_workspace(request: Request, principal: Principal) -> Principal:
+    """Resolve the user's selected workspace (Personal or Eldrion HQ) if explicitly activated.
+
+    Strictly validates membership and personal-workspace ownership against PostgreSQL on every
+    request. Forged or unauthorized cookies fall back safely to the verified primary tenant.
+    MCP endpoints bypass `current_principal` and stay pinned to their link's tenant_id.
+    """
+    from demarly.password_auth import SESSION_COOKIE
+
+    candidate: UUID | None = None
+    raw_session = request.cookies.get(SESSION_COOKIE)
+    if raw_session and re.fullmatch(r"[A-Za-z0-9_-]{43}", raw_session):
+        import hashlib
+
+        token_hash = hashlib.sha256(raw_session.encode("ascii")).digest()
+        stored = await db.fetchval(
+            "SELECT active_tenant_id FROM owner_sessions WHERE tenant_id = $1 AND token_hash = $2",
+            principal.tenant_id,
+            token_hash,
+        )
+        if stored is not None:
+            candidate = stored
+    if candidate is None:
+        raw_ws = request.cookies.get("eldrion_workspace")
+        if raw_ws:
+            try:
+                candidate = UUID(raw_ws)
+            except ValueError:
+                return principal
+    if candidate is None or candidate == principal.tenant_id:
+        return principal
+    allowed = await db.fetchval(
+        """
+        SELECT t.id
+        FROM workspace_memberships m
+        JOIN tenants t ON t.id = m.tenant_id
+        WHERE m.tenant_id = $1
+          AND m.user_id = $2
+          AND m.status = 'active'
+          AND (t.kind <> 'personal' OR t.owner_user_id = $2)
+        """,
+        candidate,
+        principal.user_id,
+    )
+    if allowed is None:
+        return principal
+    return Principal(
+        user_id=principal.user_id,
+        tenant_id=allowed,
+        email=principal.email,
+        home_tenant_id=principal.tenant_id,
+    )
+
+
 async def current_principal(request: Request) -> Principal:
     """FastAPI dependency: `principal: Principal = Depends(current_principal)`."""
     settings = request.app.state.settings
     backend = _BACKENDS[settings.auth_mode] if settings.auth_mode != "local" else get_auth_backend()
     principal = await backend.authenticate(request)
+    principal = await _apply_active_workspace(request, principal)
     request.state.principal = principal
     return principal

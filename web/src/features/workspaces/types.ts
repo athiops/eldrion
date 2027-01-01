@@ -8,6 +8,8 @@ export interface WorkspaceCounts {
   members: number;
   policies: number;
   locked_policies: number;
+  active_projects?: number;
+  open_tasks?: number;
 }
 
 export interface WorkspaceSummary {

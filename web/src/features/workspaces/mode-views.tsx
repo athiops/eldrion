@@ -13,6 +13,8 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Skeleton, SkeletonRows } from "@/components/ui/skeleton";
 import { StatusPill } from "@/components/ui/status-pill";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
+import { DailyItemsPanel, ProjectsTasksPanel } from "@/features/work/work-panels";
 import { isApiError } from "@/lib/api";
 
 import { workspacesApi } from "./api";
@@ -45,7 +47,9 @@ function CommandCard({ card, href, description }: { card: CommandWorkspaceCard; 
         <Badge variant="strong">{card.kind === "personal" ? "Private" : "Company"}</Badge>
       </PanelHeader>
       <PanelBody className="flex flex-col gap-4">
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <StatTile label="Active projects" value={card.counts.active_projects ?? 0} />
+          <StatTile label="Open tasks" value={card.counts.open_tasks ?? 0} />
           <StatTile label="Agents" value={card.counts.agents} />
           <StatTile label="Threads" value={card.counts.threads} />
           <StatTile label="Knowledge pages" value={card.counts.kb_pages} />
@@ -288,7 +292,9 @@ export function WorkspaceModeView({ kind }: { kind: WorkspaceKind }) {
             </Notice>
           ) : null}
           {detail.data ? (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+              <StatTile label="Active projects" value={detail.data.counts.active_projects ?? 0} />
+              <StatTile label="Open tasks" value={detail.data.counts.open_tasks ?? 0} />
               <StatTile label="Agents" value={detail.data.counts.agents} />
               <StatTile label="Threads" value={detail.data.counts.threads} />
               <StatTile label="Knowledge pages" value={detail.data.counts.kb_pages} />
@@ -296,49 +302,115 @@ export function WorkspaceModeView({ kind }: { kind: WorkspaceKind }) {
             </div>
           ) : null}
 
-          <Panel>
-            <PanelHeader>
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="size-4 text-muted-foreground" aria-hidden="true" />
-                <PanelTitle>Autonomy &amp; approval policies</PanelTitle>
-              </div>
-              <Badge>{ws.role_name}</Badge>
-            </PanelHeader>
-            <PanelBody>
-              {policies.data ? (
-                <PolicyTable
-                  workspaceId={ws.id}
-                  policies={policies.data}
-                  canManage={ws.permissions.includes("policies:manage")}
-                  onUpdated={() => void policies.mutate()}
-                />
-              ) : policies.error ? (
-                <Notice tone="danger" title="Could not load policies">
-                  {isApiError(policies.error) ? policies.error.message : "Unexpected error."}
-                </Notice>
-              ) : (
-                <SkeletonRows rows={4} />
-              )}
-            </PanelBody>
-          </Panel>
+          {!ws.is_active ? (
+            <Notice
+              tone="attention"
+              title={`Activate ${title} before editing projects or tasks`}
+              action={
+                <Button size="sm" variant="primary" disabled={activating} onClick={() => void activate()}>
+                  Switch to {title}
+                </Button>
+              }
+            >
+              Work, Desk, Agents, and Knowledge endpoints always scope to your active workspace so Personal and Eldrion HQ never mix.
+            </Notice>
+          ) : null}
 
-          <Panel>
-            <PanelHeader>
-              <PanelTitle>Evolution roadmap</PanelTitle>
-              <Badge variant="neutral">Phase 0 active</Badge>
-            </PanelHeader>
-            <PanelBody className="grid gap-3 md:grid-cols-2">
-              {PLANNED_MODULES[kind].map((mod) => (
-                <div key={mod.title} className="rounded-md border border-rule bg-surface-muted p-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-small font-semibold text-foreground">{mod.title}</h3>
-                    <Badge>{mod.phase}</Badge>
+          <Tabs defaultValue={isPersonal ? "my-day" : "projects"}>
+            <TabsList>
+              {isPersonal ? <TabsTab value="my-day">My Day</TabsTab> : null}
+              <TabsTab value="projects">{isPersonal ? "Projects & tasks" : "Products & projects"}</TabsTab>
+              {isPersonal ? <TabsTab value="research">Research &amp; learning</TabsTab> : null}
+              <TabsTab value="policies">Governance</TabsTab>
+              <TabsTab value="roadmap">Roadmap</TabsTab>
+            </TabsList>
+
+            {isPersonal ? (
+              <TabsPanel value="my-day" className="pt-5">
+                {ws.is_active ? (
+                  <div className="flex flex-col gap-5">
+                    <DailyItemsPanel kind="focus" title="My Day focus" description="Daily priorities scoped strictly to your Personal workspace." />
+                    <DailyItemsPanel kind="reminder" title="Reminders" description="Private personal reminders and follow-ups." />
                   </div>
-                  <p className="mt-1 text-caption text-muted-foreground">{mod.summary}</p>
-                </div>
-              ))}
-            </PanelBody>
-          </Panel>
+                ) : (
+                  <Notice tone="neutral" title="Switch active workspace to manage My Day" />
+                )}
+              </TabsPanel>
+            ) : null}
+
+            <TabsPanel value="projects" className="pt-5">
+              {ws.is_active ? (
+                <ProjectsTasksPanel
+                  defaultKind={isPersonal ? "project" : "product"}
+                  title={isPersonal ? "Personal projects" : "Eldrion products & projects"}
+                  description={isPersonal ? "Private initiatives and tasks." : "Company products, initiatives, and tracked tasks."}
+                />
+              ) : (
+                <Notice tone="neutral" title="Switch active workspace to view or edit projects and tasks" />
+              )}
+            </TabsPanel>
+
+            {isPersonal ? (
+              <TabsPanel value="research" className="pt-5">
+                {ws.is_active ? (
+                  <div className="flex flex-col gap-5">
+                    <DailyItemsPanel kind="research" title="Research Lab" description="Papers, technical notes, and references." showUrl />
+                    <DailyItemsPanel kind="learning" title="Learning Center" description="Study goals, books, and courses." showUrl />
+                  </div>
+                ) : (
+                  <Notice tone="neutral" title="Switch active workspace to access Research & Learning" />
+                )}
+              </TabsPanel>
+            ) : null}
+
+            <TabsPanel value="policies" className="pt-5">
+              <Panel>
+                <PanelHeader>
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="size-4 text-muted-foreground" aria-hidden="true" />
+                    <PanelTitle>Autonomy &amp; approval policies</PanelTitle>
+                  </div>
+                  <Badge>{ws.role_name}</Badge>
+                </PanelHeader>
+                <PanelBody>
+                  {policies.data ? (
+                    <PolicyTable
+                      workspaceId={ws.id}
+                      policies={policies.data}
+                      canManage={ws.permissions.includes("policies:manage")}
+                      onUpdated={() => void policies.mutate()}
+                    />
+                  ) : policies.error ? (
+                    <Notice tone="danger" title="Could not load policies">
+                      {isApiError(policies.error) ? policies.error.message : "Unexpected error."}
+                    </Notice>
+                  ) : (
+                    <SkeletonRows rows={4} />
+                  )}
+                </PanelBody>
+              </Panel>
+            </TabsPanel>
+
+            <TabsPanel value="roadmap" className="pt-5">
+              <Panel>
+                <PanelHeader>
+                  <PanelTitle>Evolution roadmap</PanelTitle>
+                  <Badge variant="neutral">Phase 1 active</Badge>
+                </PanelHeader>
+                <PanelBody className="grid gap-3 md:grid-cols-2">
+                  {PLANNED_MODULES[kind].map((mod) => (
+                    <div key={mod.title} className="rounded-md border border-rule bg-surface-muted p-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-small font-semibold text-foreground">{mod.title}</h3>
+                        <Badge>{mod.phase}</Badge>
+                      </div>
+                      <p className="mt-1 text-caption text-muted-foreground">{mod.summary}</p>
+                    </div>
+                  ))}
+                </PanelBody>
+              </Panel>
+            </TabsPanel>
+          </Tabs>
         </div>
       )}
     </Page>

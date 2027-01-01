@@ -51,7 +51,7 @@ async def _active_workspace_id(request: Request, principal: Principal, workspace
     if token_hash is not None:
         stored = await db.fetchval(
             "SELECT active_tenant_id FROM owner_sessions WHERE tenant_id = $1 AND token_hash = $2",
-            principal.tenant_id,
+            principal.primary_tenant_id,
             token_hash,
         )
         if stored in allowed_ids:
@@ -154,7 +154,7 @@ async def activate_workspace(
         await db.execute(
             "UPDATE owner_sessions SET active_tenant_id = $1 WHERE tenant_id = $2 AND token_hash = $3",
             ctx.tenant_id,
-            principal.tenant_id,
+            principal.primary_tenant_id,
             token_hash,
         )
     response.set_cookie(

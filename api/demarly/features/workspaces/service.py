@@ -162,7 +162,7 @@ async def ensure_founder_workspaces(principal: Principal) -> UUID | None:
         await db.advisory_xact_lock(f"eldrion.workspaces.{principal.user_id}")
         primary = await db.fetchrow(
             "SELECT id, owner_user_id, organization_id, kind, name, slug, timezone FROM tenants WHERE id = $1",
-            principal.tenant_id,
+            principal.primary_tenant_id,
         )
         if primary is None:
             raise NotFound("Primary workspace not found.")
@@ -332,6 +332,18 @@ async def workspace_counts(tenant_id: UUID) -> dict[str, int]:
         "locked_policies": int(
             await db.fetchval(
                 "SELECT count(*) FROM workspace_policies WHERE tenant_id = $1 AND locked_approval = true",
+                tenant_id,
+            )
+        ),
+        "active_projects": int(
+            await db.fetchval(
+                "SELECT count(*) FROM work_projects WHERE tenant_id = $1 AND status = 'active'",
+                tenant_id,
+            )
+        ),
+        "open_tasks": int(
+            await db.fetchval(
+                "SELECT count(*) FROM work_tasks WHERE tenant_id = $1 AND status NOT IN ('done', 'cancelled')",
                 tenant_id,
             )
         ),

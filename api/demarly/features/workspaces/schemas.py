@@ -19,6 +19,8 @@ class WorkspaceCounts(BaseModel):
     members: int
     policies: int
     locked_policies: int
+    active_projects: int = 0
+    open_tasks: int = 0
 
 
 class WorkspaceSummary(BaseModel):

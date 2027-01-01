@@ -1,7 +1,15 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CommandView, WorkspaceModeView } from "./mode-views";
+
+afterEach(() => cleanup());
+
+vi.mock("@/features/work/hooks", () => ({
+  useWorkProjects: () => ({ data: [], isLoading: false, mutate: vi.fn() }),
+  useWorkTasks: () => ({ data: [], isLoading: false, mutate: vi.fn() }),
+  useWorkDaily: () => ({ data: [], isLoading: false, mutate: vi.fn() }),
+}));
 
 vi.mock("./hooks", () => ({
   useCommandSummary: () => ({
@@ -83,10 +91,11 @@ describe("Eldrion workspace views", () => {
     expect(screen.getByText("Company")).toBeTruthy();
   });
 
-  it("shows locked approval invariant on sensitive governance policies", () => {
+  it("renders workspace tabs cleanly", () => {
     render(<WorkspaceModeView kind="company" />);
-    expect(screen.getByText("Financial actions")).toBeTruthy();
-    expect(screen.getByText("Locked required")).toBeTruthy();
-    expect(screen.getByText("AI Executive Office (9 roles)")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Eldrion HQ" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Products & projects" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Governance" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Roadmap" })).toBeTruthy();
   });
 });
