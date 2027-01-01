@@ -24,9 +24,11 @@ import { useCommandSummary, useWorkspaceDetail, useWorkspacePolicies, useWorkspa
 import type { CommandWorkspaceCard, PolicyItem, WorkspaceKind } from "./types";
 
 const AUTONOMY_LABEL: Record<number, string> = {
-  1: "Level 1 · Advisory",
-  2: "Level 2 · Operational",
-  3: "Level 3 · Delegated",
+  0: "Level 0 · Observe",
+  1: "Level 1 · Recommend",
+  2: "Level 2 · Internal tasks",
+  3: "Level 3 · Multi-agent",
+  4: "Level 4 · Founder approval",
 };
 
 function StatTile({ label, value }: { label: string; value: number }) {
@@ -111,6 +113,191 @@ export function CommandView() {
               />
             ) : null}
           </div>
+
+          {data.company_operations ? (
+            <div className="grid gap-5 lg:grid-cols-3">
+              <Panel>
+                <PanelHeader>
+                  <PanelTitle>Executive priorities</PanelTitle>
+                  <Badge>{data.company_operations.priorities.length}</Badge>
+                </PanelHeader>
+                <PanelBody>
+                  {data.company_operations.priorities.length === 0 ? (
+                    <p className="text-caption text-muted-foreground">No active executive priorities.</p>
+                  ) : (
+                    <ul className="space-y-2 text-caption">
+                      {data.company_operations.priorities.map((p) => (
+                        <li key={p.id} className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="font-medium text-foreground">{p.title}</p>
+                            <p className="text-muted-foreground">{p.department_name}{p.due_date ? ` · Due ${p.due_date}` : ""}</p>
+                          </div>
+                          <StatusPill status={p.status} variant="plain" />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </PanelBody>
+              </Panel>
+
+              <Panel>
+                <PanelHeader>
+                  <PanelTitle>Operational alerts</PanelTitle>
+                  <Badge variant={data.company_operations.alerts.length ? "attention" : "neutral"}>
+                    {data.company_operations.alerts.length}
+                  </Badge>
+                </PanelHeader>
+                <PanelBody>
+                  {data.company_operations.alerts.length === 0 ? (
+                    <p className="text-caption text-muted-foreground">No open operational alerts.</p>
+                  ) : (
+                    <ul className="space-y-2 text-caption">
+                      {data.company_operations.alerts.map((al) => (
+                        <li key={al.id}>
+                          <div className="flex items-center gap-1.5">
+                            <Badge variant={al.severity === "critical" ? "attention" : "neutral"}>{al.severity}</Badge>
+                            <span className="font-medium text-foreground">{al.title}</span>
+                          </div>
+                          {al.recommended_action ? (
+                            <p className="mt-0.5 text-muted-foreground">{al.recommended_action}</p>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </PanelBody>
+              </Panel>
+
+              <Panel>
+                <PanelHeader>
+                  <PanelTitle>Decisions &amp; workforce</PanelTitle>
+                  <Badge variant={data.company_operations.pending_decisions + data.company_operations.pending_connector_approvals > 0 ? "strong" : "neutral"}>
+                    {data.company_operations.pending_decisions + data.company_operations.pending_connector_approvals} pending
+                  </Badge>
+                </PanelHeader>
+                <PanelBody className="flex flex-col gap-3 text-caption">
+                  <div className="grid grid-cols-2 gap-2">
+                    <StatTile label="Exec decisions" value={data.company_operations.pending_decisions} />
+                    <StatTile label="Approvals" value={data.company_operations.pending_connector_approvals} />
+                    <StatTile label="Busy agents" value={data.company_operations.workforce.busy_agents} />
+                    <StatTile label="Open handoffs" value={data.company_operations.workforce.open_handoffs} />
+                  </div>
+                  <Link href="/hq" className={buttonVariants({ variant: "secondary", size: "sm" })}>
+                    Review in Eldrion HQ
+                  </Link>
+                </PanelBody>
+              </Panel>
+
+              <Panel>
+                <PanelHeader>
+                  <PanelTitle>Active projects</PanelTitle>
+                  <Badge>{data.company_operations.active_projects.length}</Badge>
+                </PanelHeader>
+                <PanelBody>
+                  {data.company_operations.active_projects.length === 0 ? (
+                    <p className="text-caption text-muted-foreground">No active company projects.</p>
+                  ) : (
+                    <ul className="space-y-1.5 text-caption">
+                      {data.company_operations.active_projects.map((p) => (
+                        <li key={p.id} className="flex items-center justify-between gap-2">
+                          <span className="font-medium text-foreground">{p.title}</span>
+                          <Badge variant="neutral">{p.priority}</Badge>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </PanelBody>
+              </Panel>
+
+              <Panel>
+                <PanelHeader>
+                  <PanelTitle>Recent deliverables</PanelTitle>
+                  <Badge>{data.company_operations.recent_deliverables.length}</Badge>
+                </PanelHeader>
+                <PanelBody>
+                  {data.company_operations.recent_deliverables.length === 0 ? (
+                    <p className="text-caption text-muted-foreground">No deliverables recorded yet.</p>
+                  ) : (
+                    <ul className="space-y-1.5 text-caption">
+                      {data.company_operations.recent_deliverables.map((d) => (
+                        <li key={d.id} className="flex items-center justify-between gap-2">
+                          <span className="truncate font-medium text-foreground">{d.title}</span>
+                          <Badge variant="neutral">{d.status}</Badge>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </PanelBody>
+              </Panel>
+
+              <Panel>
+                <PanelHeader>
+                  <PanelTitle>Upcoming deadlines</PanelTitle>
+                  <Badge>{data.company_operations.upcoming_deadlines.length}</Badge>
+                </PanelHeader>
+                <PanelBody>
+                  {data.company_operations.upcoming_deadlines.length === 0 ? (
+                    <p className="text-caption text-muted-foreground">No company deadlines in the next 14 days.</p>
+                  ) : (
+                    <ul className="space-y-1.5 text-caption">
+                      {data.company_operations.upcoming_deadlines.map((d, idx) => (
+                        <li key={`${d.kind}-${d.title}-${idx}`} className="flex items-center justify-between gap-2">
+                          <span className="truncate text-foreground">{d.title}</span>
+                          <span className="text-muted-foreground tabular">{d.due_date}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </PanelBody>
+              </Panel>
+            </div>
+          ) : null}
+
+          {data.personal_overview ? (
+            <Panel>
+              <PanelHeader>
+                <div>
+                  <PanelTitle>Personal focus &amp; deadlines (owner-private)</PanelTitle>
+                  <PanelDescription>Rendered strictly for your owner session; never shared with Eldrion HQ agents.</PanelDescription>
+                </div>
+                <Link href="/personal" className={buttonVariants({ variant: "secondary", size: "sm" })}>
+                  Open Personal
+                </Link>
+              </PanelHeader>
+              <PanelBody className="grid gap-4 md:grid-cols-2 text-caption">
+                <div>
+                  <p className="mb-1.5 font-semibold text-foreground">Open focus &amp; reminders</p>
+                  {data.personal_overview.focus_open.length === 0 ? (
+                    <p className="text-muted-foreground">All caught up for today.</p>
+                  ) : (
+                    <ul className="space-y-1">
+                      {data.personal_overview.focus_open.map((f) => (
+                        <li key={f.id} className="flex items-center justify-between gap-2">
+                          <span className="text-foreground">{f.title}</span>
+                          <span className="text-muted-foreground tabular">{f.day_date}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+                <div>
+                  <p className="mb-1.5 font-semibold text-foreground">Upcoming personal deadlines</p>
+                  {data.personal_overview.upcoming_deadlines.length === 0 ? (
+                    <p className="text-muted-foreground">No upcoming personal deadlines.</p>
+                  ) : (
+                    <ul className="space-y-1">
+                      {data.personal_overview.upcoming_deadlines.map((d, idx) => (
+                        <li key={`${d.title}-${idx}`} className="flex items-center justify-between gap-2">
+                          <span className="text-foreground">{d.title}</span>
+                          <span className="text-muted-foreground tabular">{d.due_date}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </PanelBody>
+            </Panel>
+          ) : null}
           <Panel>
             <PanelHeader>
               <PanelTitle>Shared platform modules</PanelTitle>
@@ -145,7 +332,7 @@ function PolicyTable({
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
   const cycleLevel = async (p: PolicyItem) => {
-    const nextLevel = p.autonomy_level >= 3 ? 1 : p.autonomy_level + 1;
+    const nextLevel = p.autonomy_level >= 4 ? 0 : p.autonomy_level + 1;
     setBusyId(p.id);
     setErrMsg(null);
     try {

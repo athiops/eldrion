@@ -272,10 +272,14 @@ async def create_task(tenant_id: UUID, user_id: UUID, data: dict[str, Any]) -> d
             """
             INSERT INTO work_tasks (
                 tenant_id, public_id, project_id, milestone_id, handoff_id,
+                owner_user_id, owner_executive_id, assigned_agent_id,
                 title, description, status, priority, due_date,
                 completed_at
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CASE WHEN $8 = 'done' THEN now() END)
+            VALUES (
+                $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+                CASE WHEN $11 = 'done' THEN now() END
+            )
             RETURNING *
             """,
             tenant_id,
@@ -283,6 +287,9 @@ async def create_task(tenant_id: UUID, user_id: UUID, data: dict[str, Any]) -> d
             data.get("project_id"),
             data.get("milestone_id"),
             data.get("handoff_id"),
+            data.get("owner_user_id"),
+            data.get("owner_executive_id"),
+            data.get("assigned_agent_id"),
             data["title"].strip(),
             data["description"],
             data["status"],
@@ -290,7 +297,9 @@ async def create_task(tenant_id: UUID, user_id: UUID, data: dict[str, Any]) -> d
             data.get("due_date"),
         )
     except ForeignKeyViolationError as exc:
-        raise BadRequest("Referenced project, milestone, or handoff does not exist in this workspace.") from exc
+        raise BadRequest(
+            "Referenced project, milestone, handoff, executive, or agent does not exist in this workspace."
+        ) from exc
     await log_activity(
         tenant_id,
         actor_type="user",
@@ -304,7 +313,11 @@ async def create_task(tenant_id: UUID, user_id: UUID, data: dict[str, Any]) -> d
 
 
 async def update_task(tenant_id: UUID, user_id: UUID, task_id: UUID, patch: dict[str, Any]) -> dict[str, Any]:
-    allowed = ("title", "description", "project_id", "milestone_id", "handoff_id", "status", "priority", "due_date")
+    allowed = (
+        "title", "description", "project_id", "milestone_id", "handoff_id",
+        "owner_user_id", "owner_executive_id", "assigned_agent_id",
+        "status", "priority", "due_date",
+    )
     sets, args = [], [tenant_id, task_id]
     for col in allowed:
         if col in patch:

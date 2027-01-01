@@ -11,10 +11,12 @@ from fastapi import APIRouter, Depends, Query
 
 from demarly.auth import Principal, current_principal
 
-from . import operations, service
+from . import autonomy, ceo_ops, llm_executor, operations, service
 from .schemas import (
     AgentAssignmentIn,
     AgentAssignmentOut,
+    AutonomyEvaluateIn,
+    CeoReportIn,
     CoordinationRunCreate,
     CoordinationStepCreate,
     CoordinationStepResultIn,
@@ -33,6 +35,7 @@ from .schemas import (
     ObjectivePatch,
     ReportGenerateIn,
     RevisionActivateIn,
+    StepDispatchIn,
 )
 
 router = APIRouter(prefix="/executives", tags=["executives"])
@@ -47,6 +50,54 @@ async def list_executives(principal: Owner) -> list[ExecutiveOut]:
 @router.get("/provider-status")
 async def provider_status(principal: Owner) -> dict[str, Any]:
     return await service.get_provider_status(principal.tenant_id)
+
+
+@router.post("/provider-test")
+async def provider_test(principal: Owner) -> dict[str, Any]:
+    await service._require_company_tenant(principal.tenant_id)
+    return await llm_executor.test_provider_connection(principal.tenant_id)
+
+
+@router.get("/autonomy/levels")
+async def autonomy_levels(principal: Owner) -> dict[str, Any]:
+    await service._require_company_tenant(principal.tenant_id)
+    return {
+        "levels": autonomy.AUTONOMY_LABELS,
+        "mandatory_founder_categories": sorted(autonomy.MANDATORY_FOUNDER_CATEGORIES),
+    }
+
+
+@router.post("/autonomy/evaluate")
+async def evaluate_autonomy(body: AutonomyEvaluateIn, principal: Owner) -> dict[str, Any]:
+    await service._require_company_tenant(principal.tenant_id)
+    return await autonomy.evaluate_autonomy_gate(
+        principal.tenant_id,
+        executive_id=body.executive_id,
+        domain=body.domain,
+        action_kind=body.action_kind,
+        required_level=body.required_level,
+    )
+
+
+@router.get("/ceo/picture")
+async def ceo_picture(principal: Owner) -> dict[str, Any]:
+    return await ceo_ops.build_operational_picture(principal.tenant_id, principal.user_id)
+
+
+@router.post("/ceo/report", status_code=201)
+async def ceo_report(body: CeoReportIn, principal: Owner) -> dict[str, Any]:
+    return await ceo_ops.generate_ceo_report(
+        principal.tenant_id,
+        principal.user_id,
+        kind=body.kind,
+        period=body.period,
+        query=body.query,
+    )
+
+
+@router.get("/audit")
+async def audit_trail(principal: Owner, limit: int = Query(100, ge=1, le=200)) -> list[dict[str, Any]]:
+    return await operations.list_audit_trail(principal.tenant_id, limit=limit)
 
 
 @router.get("/workforce")
@@ -82,6 +133,11 @@ async def assign_agent(department_id: UUID, body: AgentAssignmentIn, principal: 
         allowed_scopes=body.allowed_scopes,
     )
     return AgentAssignmentOut(**row)
+
+
+@router.delete("/departments/{department_id}/agents/{agent_id}", status_code=204)
+async def revoke_agent(department_id: UUID, agent_id: UUID, principal: Owner) -> None:
+    await service.revoke_agent_from_department(principal.tenant_id, principal.user_id, department_id, agent_id)
 
 
 @router.get("/objectives")
@@ -187,6 +243,28 @@ async def record_result(step_id: UUID, body: CoordinationStepResultIn, principal
     return await service.record_step_result(principal.tenant_id, principal.user_id, step_id, body.model_dump())
 
 
+@router.post("/coordination/steps/{step_id}/dispatch-handoff")
+async def dispatch_step_handoff(step_id: UUID, body: StepDispatchIn, principal: Owner) -> dict[str, Any]:
+    return await operations.dispatch_step_handoff(
+        principal.tenant_id,
+        principal.user_id,
+        step_id,
+        agent_id=body.agent_id,
+        delegated_scopes=body.delegated_scopes,
+        idempotency_key=body.idempotency_key,
+    )
+
+
+@router.post("/coordination/steps/{step_id}/retry", status_code=201)
+async def retry_step(step_id: UUID, principal: Owner) -> dict[str, Any]:
+    return await operations.retry_coordination_step(principal.tenant_id, principal.user_id, step_id)
+
+
+@router.post("/coordination/steps/{step_id}/cancel")
+async def cancel_step(step_id: UUID, principal: Owner) -> dict[str, Any]:
+    return await operations.cancel_coordination_step(principal.tenant_id, principal.user_id, step_id)
+
+
 @router.get("/decision-center")
 async def decision_center(principal: Owner) -> dict[str, Any]:
     return await service.list_decision_center(principal.tenant_id)
@@ -278,6 +356,7 @@ async def create_revision(executive_id: UUID, body: ExecutiveRevisionCreate, pri
         provider_kind=body.provider_kind,
         model_name=body.model_name,
         model_profile_ref=body.model_profile_ref,
+        autonomy_level=body.autonomy_level,
         can_delegate_to=body.can_delegate_to,
         change_note=body.change_note,
     )

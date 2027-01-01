@@ -135,7 +135,7 @@ async def list_executives(tenant_id: UUID, user_id: UUID | None = None) -> list[
                r.id AS rev_id, r.version, r.mandate, r.responsibilities, r.domain_boundaries,
                r.context_requirements, r.reporting_obligations, r.escalation_conditions,
                r.conflict_policy, r.policy_domain, r.can_delegate_to, r.bound_agent_id,
-               r.provider_kind, r.model_name, r.model_profile_ref, r.change_note,
+               r.provider_kind, r.model_name, r.model_profile_ref, r.autonomy_level, r.change_note,
                r.restored_from_revision_id, r.created_by, r.created_at AS rev_created_at
         FROM exec_executives e
         LEFT JOIN dept_departments d ON d.tenant_id = e.tenant_id AND d.owner_executive_id = e.id
@@ -165,6 +165,7 @@ async def list_executives(tenant_id: UUID, user_id: UUID | None = None) -> list[
                 "provider_kind": row["provider_kind"],
                 "model_name": row["model_name"],
                 "model_profile_ref": row["model_profile_ref"],
+                "autonomy_level": row["autonomy_level"],
                 "change_note": row["change_note"],
                 "restored_from_revision_id": row["restored_from_revision_id"],
                 "created_by": row["created_by"],
@@ -234,6 +235,7 @@ async def create_revision(
     provider_kind: str | None = None,
     model_name: str | None = None,
     model_profile_ref: str | None = None,
+    autonomy_level: int | None = None,
     can_delegate_to: list[str] | None = None,
     change_note: str = "",
 ) -> dict[str, Any]:
@@ -267,6 +269,14 @@ async def create_revision(
             if model_profile_ref is not None
             else (eff_model_name or prev["model_profile_ref"])
         )
+        eff_autonomy = autonomy_level if autonomy_level is not None else prev["autonomy_level"]
+        if prev["policy_domain"] in SENSITIVE_CATEGORIES and eff_autonomy not in (0, 1, 4):
+            # Sensitive-domain executives may observe (0), analyze (1), or escalate at Level 4 — never 2/3.
+            raise Forbidden(
+                f"Sensitive domain '{prev['policy_domain']}' cannot be elevated to autonomous execution Level "
+                f"{eff_autonomy}. Allowed: 0, 1, or 4 (founder approval required).",
+                code="sensitive_autonomy_locked",
+            )
         try:
             rev = await db.fetchrow(
                 """
@@ -274,9 +284,9 @@ async def create_revision(
                     tenant_id, executive_id, version, mandate, responsibilities, domain_boundaries,
                     context_requirements, reporting_obligations, escalation_conditions,
                     conflict_policy, policy_domain, can_delegate_to, bound_agent_id,
-                    provider_kind, model_name, model_profile_ref, change_note, created_by
+                    provider_kind, model_name, model_profile_ref, autonomy_level, change_note, created_by
                 )
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
                 RETURNING *
                 """,
                 tenant_id,
@@ -295,6 +305,7 @@ async def create_revision(
                 provider_kind if provider_kind is not None else prev["provider_kind"],
                 eff_model_name,
                 eff_profile,
+                eff_autonomy,
                 change_note.strip(),
                 user_id,
             )
@@ -365,10 +376,10 @@ async def activate_revision(
                 tenant_id, executive_id, version, mandate, responsibilities, domain_boundaries,
                 context_requirements, reporting_obligations, escalation_conditions,
                 conflict_policy, policy_domain, can_delegate_to, bound_agent_id,
-                provider_kind, model_name, model_profile_ref, change_note,
+                provider_kind, model_name, model_profile_ref, autonomy_level, change_note,
                 restored_from_revision_id, created_by
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
             RETURNING *
             """,
             tenant_id,
@@ -387,6 +398,7 @@ async def activate_revision(
             target["provider_kind"],
             target["model_name"],
             target["model_profile_ref"],
+            target["autonomy_level"],
             change_note.strip() or f"Rolled back to v{target['version']}",
             target["id"],
             user_id,
@@ -512,6 +524,35 @@ async def list_department_agents(tenant_id: UUID, department_id: UUID) -> list[d
         department_id,
     )
     return [dict(r) for r in rows]
+
+
+async def revoke_agent_from_department(
+    tenant_id: UUID,
+    user_id: UUID,
+    department_id: UUID,
+    agent_id: UUID,
+) -> None:
+    await _require_company_tenant(tenant_id)
+    count = await db.execute_count(
+        """
+        UPDATE dept_agent_assignments SET status = 'revoked'
+        WHERE tenant_id = $1 AND department_id = $2 AND agent_id = $3 AND status = 'active'
+        """,
+        tenant_id,
+        department_id,
+        agent_id,
+    )
+    if count == 0:
+        raise NotFound("Active department agent assignment not found.")
+    await log_activity(
+        tenant_id,
+        actor_type="user",
+        actor_id=user_id,
+        action="dept.agent.revoked",
+        entity_type="department",
+        entity_id=department_id,
+        details={"agent_id": str(agent_id)},
+    )
 
 
 async def update_department(
@@ -993,11 +1034,14 @@ async def list_coordination_runs(tenant_id: UUID) -> list[dict[str, Any]]:
     for r in runs:
         steps = await db.fetch(
             """
-            SELECT s.*, fe.role_key AS from_role, te.role_key AS to_role, ag.name AS to_agent_name
+            SELECT s.*, fe.role_key AS from_role, te.role_key AS to_role, ag.name AS to_agent_name,
+                   h.state AS handoff_state, h.public_id AS handoff_public_id,
+                   h.result->>'summary' AS handoff_result_summary
             FROM exec_coordination_steps s
             JOIN exec_executives fe ON fe.tenant_id = s.tenant_id AND fe.id = s.from_executive_id
             LEFT JOIN exec_executives te ON te.tenant_id = s.tenant_id AND te.id = s.to_executive_id
             LEFT JOIN agents ag ON ag.tenant_id = s.tenant_id AND ag.id = s.to_agent_id
+            LEFT JOIN handoffs h ON h.tenant_id = s.tenant_id AND h.id = s.handoff_id
             WHERE s.tenant_id = $1 AND s.run_id = $2
             ORDER BY s.created_at
             """,

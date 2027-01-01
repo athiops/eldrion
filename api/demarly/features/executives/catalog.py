@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 SENSITIVE_CATEGORIES: frozenset[str] = frozenset(
-    {"finance", "legal", "hiring", "external_comms", "publishing", "destructive"}
+    {"finance", "legal", "hiring", "external_comms", "publishing", "destructive", "security_policy"}
 )
 
 EXECUTIVE_BLUEPRINTS: tuple[dict[str, Any], ...] = (
@@ -179,19 +179,29 @@ EXECUTIVE_BLUEPRINTS: tuple[dict[str, Any], ...] = (
         "reports_to": "ceo",
         "dept_slug": "strategy-rd",
         "dept_name": "Research & Development",
-        "dept_description": "Market research, competitive intelligence, business models, and long-term bets.",
-        "policy_domain": "research",
+        "dept_description": (
+            "Security, compliance, governance, risk management, competitive intelligence, and strategic R&D."
+        ),
+        "policy_domain": "security_policy",
         "can_delegate_to": ["cpo", "cto"],
-        "mandate": "Provide evidence-grounded market research, competitor tracking, and strategic options.",
+        "mandate": (
+            "Oversee security, compliance, governance, risk assessment, and evidence-grounded strategic "
+            "options. Never weaken security policies or approve sensitive policy changes without the founder."
+        ),
         "responsibilities": [
+            "Security, compliance, governance, and risk oversight",
             "Competitive and market intelligence",
-            "Business model evaluation",
-            "Long-term R&D opportunity framing",
+            "Business model evaluation and long-term R&D framing",
         ],
-        "domain_boundaries": ["Distinguish verified facts from assumptions; never present estimates as facts"],
-        "context_requirements": ["Company KB, research items, explicit cross-workspace shares"],
-        "reporting_obligations": ["Strategic option memo with provenance to AI CEO"],
-        "escalation_conditions": ["High-uncertainty strategic pivots or conflicting market evidence"],
+        "domain_boundaries": [
+            "Cannot modify security policies, access permissions, or compliance commitments without approval",
+            "Distinguish verified facts from assumptions; never present estimates as facts",
+        ],
+        "context_requirements": ["Security policies, company KB, research items, explicit cross-workspace shares"],
+        "reporting_obligations": ["Security, governance, and strategic risk memo with provenance to AI CEO"],
+        "escalation_conditions": [
+            "Security/compliance gaps, permission changes, or high-uncertainty strategic pivots",
+        ],
     },
     {
         "role_key": "chro",

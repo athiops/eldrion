@@ -57,12 +57,30 @@ class CommandWorkspaceCard(BaseModel):
     counts: WorkspaceCounts
 
 
+class CommandOperationsSummary(BaseModel):
+    priorities: list[dict] = Field(default_factory=list)
+    active_projects: list[dict] = Field(default_factory=list)
+    workforce: dict = Field(default_factory=dict)
+    pending_decisions: int = 0
+    pending_connector_approvals: int = 0
+    alerts: list[dict] = Field(default_factory=list)
+    recent_deliverables: list[dict] = Field(default_factory=list)
+    upcoming_deadlines: list[dict] = Field(default_factory=list)
+
+
+class CommandPersonalSummary(BaseModel):
+    focus_open: list[dict] = Field(default_factory=list)
+    upcoming_deadlines: list[dict] = Field(default_factory=list)
+
+
 class CommandSummaryOut(BaseModel):
     mode: Literal["command"] = "command"
     isolation: Literal["strict_federated_read_only"] = "strict_federated_read_only"
     organization_name: str
     personal: CommandWorkspaceCard | None
     company: CommandWorkspaceCard | None
+    company_operations: CommandOperationsSummary | None = None
+    personal_overview: CommandPersonalSummary | None = None
 
 
 class MemberOut(BaseModel):
@@ -89,5 +107,5 @@ class PolicyOut(BaseModel):
 
 
 class PolicyPatch(BaseModel):
-    autonomy_level: int = Field(ge=1, le=3)
+    autonomy_level: int = Field(ge=0, le=4)
     requires_human_approval: bool

@@ -53,3 +53,11 @@ export function useDeliverables(enabled = true) {
 export function useOperationalAlerts(enabled = true) {
   return useSWR(enabled ? "/executives/alerts" : null, () => executivesApi.alerts());
 }
+
+export function useCeoPicture(enabled = true) {
+  return useSWR(enabled ? "/executives/ceo/picture" : null, () => executivesApi.ceoPicture());
+}
+
+export function useExecutiveAudit(enabled = true) {
+  return useSWR(enabled ? "/executives/audit" : null, () => executivesApi.audit());
+}

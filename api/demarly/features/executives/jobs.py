@@ -11,7 +11,7 @@ from uuid import UUID
 from demarly import db
 from demarly.jobs import Job, job_handler, recurring
 
-from . import operations, service
+from . import ceo_ops, operations
 
 
 @job_handler(operations.RUN_OBJECTIVE_JOB, max_attempts=2, timeout=300, backoff=5.0, backoff_max=30.0)
@@ -31,7 +31,7 @@ async def run_objective_job(job: Job) -> None:
 
 @recurring("executives.monitor_operations", every=300, timeout=120)
 async def monitor_operations() -> None:
-    """Sweep all company tenants for overdue tasks, blocked/overdue OKRs, failed steps & approvals."""
+    """Sweep all company tenants for proactive intelligence findings."""
     tenants = await db.fetch("SELECT id FROM tenants WHERE kind = 'company'")
     for row in tenants:
         await operations.sweep_operational_alerts(row["id"])
@@ -43,28 +43,42 @@ async def daily_summary() -> None:
     period = datetime.now(UTC).strftime("%Y-%m-%d")
     tenants = await db.fetch("SELECT id, owner_user_id FROM tenants WHERE kind = 'company'")
     for t in tenants:
-        ceo_id = await db.fetchval(
-            "SELECT id FROM exec_executives WHERE tenant_id = $1 AND role_key = 'ceo'",
-            t["id"],
-        )
-        if ceo_id is None:
-            continue
         exists = await db.fetchval(
             """
             SELECT 1 FROM exec_reports
-            WHERE tenant_id = $1 AND executive_id = $2 AND period = $3 AND kind = 'ceo_consolidation'
+            WHERE tenant_id = $1 AND period = $2 AND kind IN ('daily_brief', 'ceo_consolidation')
             """,
             t["id"],
-            ceo_id,
             period,
         )
         if exists:
             continue
-        await service.generate_report(
+        await ceo_ops.generate_ceo_report(
             t["id"],
             t["owner_user_id"],
-            executive_id=ceo_id,
+            kind="daily_brief",
             period=period,
-            kind="ceo_consolidation",
             query="company priorities risks blockers",
+        )
+
+
+@recurring("executives.weekly_summary", every=604800, timeout=180)
+async def weekly_summary() -> None:
+    """Generate a weekly CEO company-scoped executive briefing for each company tenant."""
+    period = datetime.now(UTC).strftime("%Y-W%V")
+    tenants = await db.fetch("SELECT id, owner_user_id FROM tenants WHERE kind = 'company'")
+    for t in tenants:
+        exists = await db.fetchval(
+            "SELECT 1 FROM exec_reports WHERE tenant_id = $1 AND period = $2 AND kind = 'weekly_brief'",
+            t["id"],
+            period,
+        )
+        if exists:
+            continue
+        await ceo_ops.generate_ceo_report(
+            t["id"],
+            t["owner_user_id"],
+            kind="weekly_brief",
+            period=period,
+            query="weekly okr progress project delays risks deliverables",
         )

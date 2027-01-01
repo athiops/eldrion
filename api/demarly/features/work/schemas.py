@@ -89,6 +89,9 @@ class TaskCreate(BaseModel):
     project_id: UUID | None = None
     milestone_id: UUID | None = None
     handoff_id: UUID | None = None
+    owner_user_id: UUID | None = None
+    owner_executive_id: UUID | None = None
+    assigned_agent_id: UUID | None = None
     status: TaskStatus = "todo"
     priority: Priority = "medium"
     due_date: date | None = None
@@ -100,6 +103,9 @@ class TaskPatch(BaseModel):
     project_id: UUID | None = None
     milestone_id: UUID | None = None
     handoff_id: UUID | None = None
+    owner_user_id: UUID | None = None
+    owner_executive_id: UUID | None = None
+    assigned_agent_id: UUID | None = None
     status: TaskStatus | None = None
     priority: Priority | None = None
     due_date: date | None = None
@@ -111,6 +117,9 @@ class TaskOut(BaseModel):
     project_id: UUID | None
     milestone_id: UUID | None
     handoff_id: UUID | None
+    owner_user_id: UUID | None = None
+    owner_executive_id: UUID | None = None
+    assigned_agent_id: UUID | None = None
     title: str
     description: str
     status: TaskStatus

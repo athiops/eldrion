@@ -69,7 +69,16 @@ DEFAULT_POLICIES: tuple[tuple[str, str, str, str, int, bool, bool], ...] = (
         True,
         True,
     ),
-    ("destructive.ops", "Destructive operations", "Deletions or irreversible changes.", "destructive", 1, True, True),
+    ("destructive.ops", "Destructive operations", "Deletions or irreversible changes.", "destructive", 4, True, True),
+    (
+        "security.policy",
+        "Security & permission policies",
+        "Permission, access-control, and security-policy changes.",
+        "security_policy",
+        4,
+        True,
+        True,
+    ),
 )
 
 DEFAULT_ORG_NAME = "Eldrion"

@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Bot, Check, Play, RefreshCw, Square } from "lucide-react";
+import { AlertTriangle, Bot, Check, Play, RefreshCw, RotateCcw, Send, Square, UserMinus, UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -15,17 +15,25 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { isApiError } from "@/lib/api";
 
 import { executivesApi } from "./api";
-import { useCoordinationRuns, useOperationalAlerts, useWorkforce } from "./hooks";
+import { useCoordinationRuns, useDepartments, useOperationalAlerts, useWorkforce } from "./hooks";
 
 export function WorkforceRunsPanel() {
   const wf = useWorkforce(true);
+  const depts = useDepartments(true);
   const runs = useCoordinationRuns(true);
   const alerts = useOperationalAlerts(true);
 
   const [objective, setObjective] = useState("");
+  const [assignAgentId, setAssignAgentId] = useState("");
+  const [assignDeptId, setAssignDeptId] = useState("");
+  const [assignRole, setAssignRole] = useState("Specialist");
+  const [dispatchAgentByStep, setDispatchAgentByStep] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+
+  const effAgentId = assignAgentId || wf.data?.[0]?.id || "";
+  const effDeptId = assignDeptId || depts.data?.[0]?.id || "";
 
   const startRun = async (e: FormEvent) => {
     e.preventDefault();
@@ -76,15 +84,92 @@ export function WorkforceRunsPanel() {
     }
   };
 
+  const assignAgent = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!effAgentId || !effDeptId) return;
+    setBusyId("assign");
+    setErr(null);
+    setInfo(null);
+    try {
+      await executivesApi.assignAgent(effDeptId, {
+        agent_id: effAgentId,
+        role_label: assignRole.trim() || "Specialist",
+      });
+      setInfo("Agent assigned to department.");
+      await Promise.all([wf.mutate(), depts.mutate()]);
+    } catch (error) {
+      setErr(isApiError(error) ? error.message : "Could not assign agent.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const revokeAgent = async (deptId: string, agentId: string) => {
+    setBusyId(`rev-${deptId}-${agentId}`);
+    setErr(null);
+    try {
+      await executivesApi.revokeAgent(deptId, agentId);
+      await Promise.all([wf.mutate(), depts.mutate()]);
+    } catch (error) {
+      setErr(isApiError(error) ? error.message : "Could not remove assignment.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const dispatchStep = async (stepId: string) => {
+    const agentId = dispatchAgentByStep[stepId] || wf.data?.[0]?.id;
+    if (!agentId) return;
+    setBusyId(`disp-${stepId}`);
+    setErr(null);
+    setInfo(null);
+    try {
+      await executivesApi.dispatchStepHandoff(stepId, agentId);
+      setInfo("Step dispatched as an agent handoff.");
+      await Promise.all([runs.mutate(), wf.mutate()]);
+    } catch (error) {
+      setErr(isApiError(error) ? error.message : "Could not dispatch step handoff.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const retryStep = async (stepId: string) => {
+    setBusyId(`retry-${stepId}`);
+    setErr(null);
+    try {
+      await executivesApi.retryStep(stepId);
+      setInfo("Created recovery attempt step.");
+      await runs.mutate();
+    } catch (error) {
+      setErr(isApiError(error) ? error.message : "Could not retry step.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const cancelStep = async (stepId: string) => {
+    setBusyId(`cancel-${stepId}`);
+    setErr(null);
+    try {
+      await executivesApi.cancelStep(stepId);
+      await runs.mutate();
+    } catch (error) {
+      setErr(isApiError(error) ? error.message : "Could not cancel step.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const sweep = async () => {
     setBusyId("sweep");
     setErr(null);
     try {
       const res = await executivesApi.sweepAlerts();
-      setInfo(`Operational sweep finished (${res.created} new alert(s)).`);
+      setInfo(`Proactive intelligence sweep finished (${res.created} new finding(s)).`);
       await alerts.mutate();
     } catch (error) {
-      setErr(isApiError(error) ? error.message : "Could not sweep alerts.");
+      setErr(isApiError(error) ? error.message : "Could not sweep findings.");
     } finally {
       setBusyId(null);
     }
@@ -100,7 +185,7 @@ export function WorkforceRunsPanel() {
           <div>
             <PanelTitle>Bounded DAG Execution Runs</PanelTitle>
             <PanelDescription>
-              Launch real LLM-backed executive collaboration runs with depth/step limits, token budgets, cancellation, and conflict detection.
+              Launch real LLM-backed executive collaboration runs with step-level handoff dispatch, retry, cancellation, and cost tracking.
             </PanelDescription>
           </div>
         </PanelHeader>
@@ -133,6 +218,9 @@ export function WorkforceRunsPanel() {
                         <span className="font-medium text-foreground">{r.objective}</span>
                         <Badge variant="neutral">{r.step_count}/{r.max_steps} steps · d≤{r.max_depth}</Badge>
                         <Badge variant="neutral" className="tabular">{r.tokens_used}/{r.execution_budget_tokens} tok</Badge>
+                        {r.cost_usd && Number(r.cost_usd) > 0 ? (
+                          <Badge variant="neutral" className="tabular">${Number(r.cost_usd).toFixed(4)}</Badge>
+                        ) : null}
                         <StatusPill status={r.status} variant="plain" />
                       </div>
                       {r.ceo_consolidation ? (
@@ -158,17 +246,50 @@ export function WorkforceRunsPanel() {
                     </div>
                   </div>
                   {r.steps.length > 0 ? (
-                    <ul className="mt-2.5 space-y-1 border-t border-rule pt-2 text-caption">
+                    <ul className="mt-2.5 space-y-2 border-t border-rule pt-2 text-caption">
                       {r.steps.map((s) => (
                         <li key={s.id} className="flex flex-wrap items-center justify-between gap-2">
-                          <span>
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <strong className="text-foreground">{s.from_role.toUpperCase()}</strong>
-                            {" → "}
+                            <span>→</span>
                             <strong className="text-foreground">{(s.to_role ?? s.to_agent_name ?? "target").toUpperCase()}</strong>
-                            {s.model_used ? <span className="ml-1 text-muted-foreground">({s.model_used})</span> : null}
-                            {s.error ? <span className="ml-2 text-danger">{s.error.slice(0, 120)}</span> : null}
-                          </span>
-                          <StatusPill status={s.status} variant="plain" />
+                            {s.model_used ? <span className="text-muted-foreground">({s.model_used})</span> : null}
+                            {s.handoff_state ? <Badge variant="neutral">handoff: {s.handoff_state}</Badge> : null}
+                            {s.retried_from_step_id ? <Badge variant="neutral">retry</Badge> : null}
+                            {s.error ? <span className="text-danger">{s.error.slice(0, 120)}</span> : null}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1">
+                            {!s.handoff_id && s.status !== "cancelled" && wf.data?.length ? (
+                              <>
+                                <select
+                                  aria-label={`Select agent for step ${s.id}`}
+                                  value={dispatchAgentByStep[s.id] ?? wf.data[0]?.id ?? ""}
+                                  onChange={(e) => setDispatchAgentByStep((m) => ({ ...m, [s.id]: e.target.value }))}
+                                  className="h-7 rounded border border-rule bg-surface px-1.5 text-caption text-foreground"
+                                >
+                                  {wf.data.map((ag) => (
+                                    <option key={ag.id} value={ag.id}>{ag.name}</option>
+                                  ))}
+                                </select>
+                                <Button size="sm" variant="ghost" disabled={busyId === `disp-${s.id}`} onClick={() => void dispatchStep(s.id)}>
+                                  <Send size={11} aria-hidden="true" />
+                                  Dispatch
+                                </Button>
+                              </>
+                            ) : null}
+                            {["failed", "timed_out", "escalated"].includes(s.status) ? (
+                              <Button size="sm" variant="secondary" disabled={busyId === `retry-${s.id}`} onClick={() => void retryStep(s.id)}>
+                                <RotateCcw size={11} aria-hidden="true" />
+                                Retry
+                              </Button>
+                            ) : null}
+                            {!["cancelled", "verified"].includes(s.status) ? (
+                              <Button size="sm" variant="ghost" disabled={busyId === `cancel-${s.id}`} onClick={() => void cancelStep(s.id)}>
+                                <Square size={11} aria-hidden="true" />
+                              </Button>
+                            ) : null}
+                            <StatusPill status={s.status} variant="plain" />
+                          </div>
                         </li>
                       ))}
                     </ul>
@@ -185,13 +306,49 @@ export function WorkforceRunsPanel() {
           <div className="flex items-center gap-2">
             <Bot className="size-4 text-muted-foreground" aria-hidden="true" />
             <div>
-              <PanelTitle>AI Workforce (Agent Roster)</PanelTitle>
-              <PanelDescription>Live agent availability, adapter types, open handoffs, and assigned departments.</PanelDescription>
+              <PanelTitle>AI Workforce &amp; Department Assignments</PanelTitle>
+              <PanelDescription>Manage agent-to-department assignments, capabilities, availability, and open handoffs.</PanelDescription>
             </div>
           </div>
           <Badge>{wf.data?.length ?? 0} agents</Badge>
         </PanelHeader>
-        <PanelBody>
+        <PanelBody className="flex flex-col gap-4">
+          {wf.data?.length && depts.data?.length ? (
+            <form onSubmit={(e) => void assignAgent(e)} className="flex flex-wrap gap-2">
+              <select
+                aria-label="Agent to assign"
+                value={effAgentId}
+                onChange={(e) => setAssignAgentId(e.target.value)}
+                className="h-9 rounded-md border border-rule bg-surface px-2.5 text-small text-foreground"
+              >
+                {wf.data.map((a) => (
+                  <option key={a.id} value={a.id}>{a.name}</option>
+                ))}
+              </select>
+              <select
+                aria-label="Department to assign"
+                value={effDeptId}
+                onChange={(e) => setAssignDeptId(e.target.value)}
+                className="h-9 rounded-md border border-rule bg-surface px-2.5 text-small text-foreground"
+              >
+                {depts.data.map((d) => (
+                  <option key={d.id} value={d.id}>{d.name}</option>
+                ))}
+              </select>
+              <Input
+                value={assignRole}
+                onChange={(e) => setAssignRole(e.target.value)}
+                placeholder="Role label (e.g. Specialist)"
+                className="w-44"
+                aria-label="Agent role label"
+              />
+              <Button type="submit" size="sm" variant="primary" disabled={busyId === "assign"}>
+                <UserPlus size={13} aria-hidden="true" />
+                Assign
+              </Button>
+            </form>
+          ) : null}
+
           {wf.isLoading ? (
             <SkeletonRows rows={3} />
           ) : !wf.data?.length ? (
@@ -216,7 +373,23 @@ export function WorkforceRunsPanel() {
                     </TableCell>
                     <TableCell><Badge variant="neutral">{a.adapter_type}</Badge></TableCell>
                     <TableCell className="text-caption text-muted-foreground">
-                      {a.departments.length > 0 ? a.departments.map((d) => d.department_name).join(", ") : "Unassigned"}
+                      {a.departments.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {a.departments.map((d) => (
+                            <span key={d.department_id} className="inline-flex items-center gap-1 rounded border border-rule bg-surface px-1.5 py-0.5">
+                              {d.department_name} ({d.role_label})
+                              <button
+                                type="button"
+                                aria-label={`Remove ${a.name} from ${d.department_name}`}
+                                onClick={() => void revokeAgent(d.department_id, a.id)}
+                                className="text-muted-foreground hover:text-danger"
+                              >
+                                <UserMinus size={11} aria-hidden="true" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      ) : "Unassigned"}
                     </TableCell>
                     <TableCell className="tabular">{a.open_handoffs}</TableCell>
                     <TableCell><StatusPill status={a.status} variant="plain" /></TableCell>
@@ -233,8 +406,10 @@ export function WorkforceRunsPanel() {
           <div className="flex items-center gap-2">
             <AlertTriangle className="size-4 text-muted-foreground" aria-hidden="true" />
             <div>
-              <PanelTitle>Operational Alerts</PanelTitle>
-              <PanelDescription>Deduplicated overdue tasks, blocked OKRs, execution failures, and pending approvals.</PanelDescription>
+              <PanelTitle>Proactive Intelligence Findings</PanelTitle>
+              <PanelDescription>
+                Evidence-backed detection of delays, bottlenecks, unassigned work, repeated failures, conflicts, risks, and opportunities.
+              </PanelDescription>
             </div>
           </div>
           <Button size="sm" variant="secondary" disabled={busyId === "sweep"} onClick={() => void sweep()}>
@@ -244,15 +419,23 @@ export function WorkforceRunsPanel() {
         </PanelHeader>
         <PanelBody>
           {!alerts.data?.length ? (
-            <EmptyState title="No open operational alerts" description="Background sweeps monitor tasks, OKRs, executions, and approvals." />
+            <EmptyState title="No open operational findings" description="Background sweeps monitor tasks, projects, OKRs, executions, workforce, and approvals." />
           ) : (
             <ul className="divide-y divide-rule rounded-md border border-rule">
               {alerts.data.map((al) => (
-                <li key={al.id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-caption">
-                  <div>
-                    <Badge variant={al.severity === "critical" ? "attention" : "neutral"}>{al.alert_kind}</Badge>
-                    <span className="ml-2 font-medium text-foreground">{al.title}</span>
-                    {al.details ? <span className="ml-2 text-muted-foreground">{al.details}</span> : null}
+                <li key={al.id} className="flex flex-wrap items-start justify-between gap-2 px-3.5 py-2.5 text-caption">
+                  <div className="space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge variant={al.severity === "critical" ? "attention" : "neutral"}>{al.alert_kind}</Badge>
+                      {al.confidence ? <Badge variant="neutral">{al.confidence} conf</Badge> : null}
+                      {al.responsible_role ? <Badge variant="neutral">{al.responsible_role.toUpperCase()}</Badge> : null}
+                      {al.requires_founder_approval ? <Badge variant="strong">Founder approval</Badge> : null}
+                      <span className="font-medium text-foreground">{al.title}</span>
+                    </div>
+                    {al.details ? <p className="text-muted-foreground">{al.details}</p> : null}
+                    {al.recommended_action ? (
+                      <p className="text-muted-foreground">Recommended: {al.recommended_action}</p>
+                    ) : null}
                   </div>
                   <Button
                     size="sm"

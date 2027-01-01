@@ -14,7 +14,8 @@ RoleKey = Literal["ceo", "coo", "cto", "cfo", "cmo", "cpo", "cro", "cso", "chro"
 ProviderKind = Literal["workspace_default", "openai_compatible", "openrouter", "anthropic_compatible"]
 DecisionCategory = Literal[
     "strategy", "operational", "engineering", "finance", "legal", "hiring",
-    "external_comms", "publishing", "destructive", "product_launch", "marketing", "risk",
+    "external_comms", "publishing", "destructive", "security_policy",
+    "product_launch", "marketing", "risk",
 ]
 DecisionStatus = Literal["pending", "approved", "rejected", "revision_requested", "deferred"]
 ObjectiveStatus = Literal["draft", "active", "at_risk", "blocked", "achieved", "missed"]
@@ -47,6 +48,7 @@ class ExecutiveRevisionOut(BaseModel):
     provider_kind: str = "workspace_default"
     model_name: str | None = None
     model_profile_ref: str | None
+    autonomy_level: int = 1
     change_note: str = ""
     restored_from_revision_id: UUID | None = None
     created_by: UUID | None = None
@@ -71,6 +73,7 @@ class ExecutiveRevisionCreate(BaseModel):
     provider_kind: ProviderKind | None = None
     model_name: str | None = Field(default=None, max_length=200)
     model_profile_ref: str | None = Field(default=None, max_length=200)
+    autonomy_level: int | None = Field(default=None, ge=0, le=4)
     can_delegate_to: list[RoleKey] | None = None
     change_note: str = Field(default="", max_length=500)
 
@@ -243,8 +246,29 @@ class DecisionAct(BaseModel):
 class ReportGenerateIn(BaseModel):
     executive_id: UUID
     period: str = Field(default="2027-Q1", max_length=32)
-    kind: Literal["department_brief", "ceo_consolidation", "escalation"] = "department_brief"
+    kind: Literal["department_brief", "ceo_consolidation", "escalation", "daily_brief", "weekly_brief"] = (
+        "department_brief"
+    )
     query: str = Field(default="company priorities", max_length=300)
+
+
+class CeoReportIn(BaseModel):
+    kind: Literal["daily_brief", "weekly_brief", "ceo_consolidation"] = "daily_brief"
+    period: str | None = Field(default=None, max_length=32)
+    query: str = Field(default="company priorities risks blockers", max_length=300)
+
+
+class StepDispatchIn(BaseModel):
+    agent_id: UUID
+    delegated_scopes: list[str] = Field(default_factory=list, max_length=20)
+    idempotency_key: str | None = Field(default=None, max_length=120)
+
+
+class AutonomyEvaluateIn(BaseModel):
+    executive_id: UUID | None = None
+    domain: str = Field(default="general", max_length=40)
+    action_kind: str = Field(default="execute", max_length=80)
+    required_level: int = Field(default=1, ge=0, le=4)
 
 
 class DeliverableCreate(BaseModel):

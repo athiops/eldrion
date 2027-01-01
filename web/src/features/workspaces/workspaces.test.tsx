@@ -42,6 +42,8 @@ vi.mock("@/features/executives/hooks", () => ({
   useWorkforce: () => ({ data: [], isLoading: false, mutate: vi.fn() }),
   useDeliverables: () => ({ data: [], isLoading: false, mutate: vi.fn() }),
   useOperationalAlerts: () => ({ data: [], isLoading: false, mutate: vi.fn() }),
+  useCeoPicture: () => ({ data: undefined, isLoading: false, mutate: vi.fn() }),
+  useExecutiveAudit: () => ({ data: [], isLoading: false, mutate: vi.fn() }),
 }));
 
 vi.mock("./hooks", () => ({
@@ -65,6 +67,20 @@ vi.mock("./hooks", () => ({
         kind: "company",
         role_key: "founder",
         counts: { agents: 2, threads: 3, kb_pages: 0, pending_approvals: 1, members: 1, policies: 9, locked_policies: 6 },
+      },
+      company_operations: {
+        priorities: [{ id: "p1", title: "Ship Eldrion v2", status: "active", department_name: "Engineering", due_date: "2027-01-15" }],
+        active_projects: [{ id: "pr1", title: "Core Platform", status: "active", priority: "critical", target_date: "2027-01-20" }],
+        workforce: { total_agents: 2, busy_agents: 1, open_handoffs: 2 },
+        pending_decisions: 1,
+        pending_connector_approvals: 1,
+        alerts: [{ id: "al1", alert_kind: "overdue_task", severity: "critical", title: "Overdue audit", recommended_action: "Assign owner", requires_founder_approval: false }],
+        recent_deliverables: [{ id: "dl1", kind: "strategy_doc", title: "Q1 Plan", status: "in_review", created_at: "2027-01-01T00:00:00Z" }],
+        upcoming_deadlines: [{ kind: "milestone", title: "Beta cutoff", due_date: "2027-01-10", status: "open" }],
+      },
+      personal_overview: {
+        focus_open: [{ id: "f1", title: "Read distributed systems paper", item_kind: "focus", day_date: "2027-01-01" }],
+        upcoming_deadlines: [],
       },
     },
     error: undefined,
@@ -122,6 +138,10 @@ describe("Eldrion workspace views", () => {
     expect(screen.getByText("Personal")).toBeTruthy();
     expect(screen.getByText("Private")).toBeTruthy();
     expect(screen.getByText("Company")).toBeTruthy();
+    expect(screen.getByText("Ship Eldrion v2")).toBeTruthy();
+    expect(screen.getByText("Overdue audit")).toBeTruthy();
+    expect(screen.getByText("Core Platform")).toBeTruthy();
+    expect(screen.getByText("Read distributed systems paper")).toBeTruthy();
   });
 
   it("renders workspace tabs cleanly", () => {

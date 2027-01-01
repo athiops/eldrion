@@ -1,6 +1,8 @@
 import { api } from "@/lib/api";
 
 import type {
+  AuditEntry,
+  CeoPicture,
   CoordinationRunItem,
   DecisionCenterData,
   DeliverableItem,
@@ -18,6 +20,14 @@ import type {
 export const executivesApi = {
   list: () => api.get<ExecutiveItem[]>("/executives"),
   providerStatus: () => api.get<ProviderStatus>("/executives/provider-status"),
+  providerTest: () =>
+    api.post<{ ok: boolean; status: string; provider?: string; model?: string; error?: string; latency_ms?: number }>(
+      "/executives/provider-test",
+    ),
+  ceoPicture: () => api.get<CeoPicture>("/executives/ceo/picture"),
+  generateCeoReport: (kind: "daily_brief" | "weekly_brief" | "ceo_consolidation") =>
+    api.post<ExecutiveReportItem>("/executives/ceo/report", { kind }),
+  audit: () => api.get<AuditEntry[]>("/executives/audit"),
   revisions: (executiveId: string) =>
     api.get<ExecutiveRevision[]>(`/executives/${encodeURIComponent(executiveId)}/revisions`),
   createRevision: (
@@ -26,6 +36,7 @@ export const executivesApi = {
       provider_kind?: string;
       model_name?: string;
       model_profile_ref?: string;
+      autonomy_level?: number;
       mandate?: string;
       change_note?: string;
     },
@@ -37,6 +48,14 @@ export const executivesApi = {
     ),
 
   departments: () => api.get<DepartmentItem[]>("/executives/departments"),
+  assignAgent: (
+    departmentId: string,
+    body: { agent_id: string; role_label?: string; allowed_scopes?: string[] },
+  ) => api.post(`/executives/departments/${encodeURIComponent(departmentId)}/agents`, body),
+  revokeAgent: (departmentId: string, agentId: string) =>
+    api.del(
+      `/executives/departments/${encodeURIComponent(departmentId)}/agents/${encodeURIComponent(agentId)}`,
+    ),
   updateDepartment: (id: string, body: { name?: string; description?: string; owner_executive_id?: string; status?: string }) =>
     api.patch<DepartmentItem>(`/executives/departments/${encodeURIComponent(id)}`, body),
 
@@ -110,6 +129,15 @@ export const executivesApi = {
     ),
   cancelRun: (runId: string) =>
     api.post(`/executives/coordination/${encodeURIComponent(runId)}/cancel`),
+  dispatchStepHandoff: (stepId: string, agent_id: string, delegated_scopes: string[] = []) =>
+    api.post(`/executives/coordination/steps/${encodeURIComponent(stepId)}/dispatch-handoff`, {
+      agent_id,
+      delegated_scopes,
+    }),
+  retryStep: (stepId: string) =>
+    api.post(`/executives/coordination/steps/${encodeURIComponent(stepId)}/retry`),
+  cancelStep: (stepId: string) =>
+    api.post(`/executives/coordination/steps/${encodeURIComponent(stepId)}/cancel`),
 
   reports: () => api.get<ExecutiveReportItem[]>("/executives/reports"),
   generateReport: (executive_id: string, query: string) =>

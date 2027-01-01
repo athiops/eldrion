@@ -14,6 +14,7 @@ export interface ExecutiveRevision {
   provider_kind: string;
   model_name: string | null;
   model_profile_ref: string | null;
+  autonomy_level?: number;
   change_note: string;
   restored_from_revision_id: string | null;
   created_by: string | null;
@@ -169,6 +170,9 @@ export interface CoordinationStepItem {
   to_role: string | null;
   to_agent_name: string | null;
   handoff_id: string | null;
+  handoff_state?: string | null;
+  handoff_public_id?: string | null;
+  retried_from_step_id?: string | null;
   depth: number;
   instruction: string;
   status: string;
@@ -176,6 +180,10 @@ export interface CoordinationStepItem {
   error: string;
   model_used: string | null;
   provider_used: string | null;
+  actual_cost_usd?: string | null;
+  cost_source?: string;
+  http_status?: number | null;
+  rate_limited_count?: number;
   blocking_objections: string[];
   latency_ms: number | null;
 }
@@ -192,6 +200,8 @@ export interface CoordinationRunItem {
   tokens_used: number;
   execution_budget_tokens: number;
   provider_calls: number;
+  cost_usd?: string;
+  rate_limited_calls?: number;
   conflict_summary: string;
   ceo_consolidation: string;
   created_at: string;
@@ -248,6 +258,58 @@ export interface OperationalAlertItem {
   entity_id: string;
   title: string;
   details: string;
+  finding_type?: string;
+  confidence?: "high" | "medium" | "low";
+  recommended_action?: string;
+  responsible_role?: string | null;
+  responsible_name?: string | null;
+  requires_founder_approval?: boolean;
   resolved_at: string | null;
+  created_at: string;
+}
+
+export interface CeoPicture {
+  as_of: string;
+  company_health: {
+    active_projects: number;
+    delayed_projects: number;
+    overdue_tasks: number;
+    unassigned_tasks: number;
+    active_okrs: number;
+    overdue_okrs: number;
+    blocked_okrs: number;
+    at_risk_okrs: number;
+    workforce_agents: number;
+    open_handoffs: number;
+    open_findings: number;
+    critical_findings: number;
+    pending_founder_decisions: number;
+    deliverables_in_review: number;
+  };
+  priorities: Array<{
+    id: string;
+    title: string;
+    department_name: string;
+    status: string;
+    progress_pct: number;
+    due_date: string | null;
+    is_overdue: boolean;
+  }>;
+  cross_department_dependencies: Array<{
+    objective_id: string;
+    department: string;
+    title: string;
+    dependencies_note: string;
+  }>;
+  pending_decisions_count: number;
+}
+
+export interface AuditEntry {
+  id: string;
+  actor_type: string;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  details: Record<string, unknown>;
   created_at: string;
 }

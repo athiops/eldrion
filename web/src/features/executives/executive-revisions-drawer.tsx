@@ -29,6 +29,7 @@ export function ExecutiveRevisionsPanel({ executive, providerStatus, onUpdated, 
 
   const [providerKind, setProviderKind] = useState(active?.provider_kind ?? "workspace_default");
   const [modelName, setModelName] = useState(active?.model_name ?? active?.model_profile_ref ?? "");
+  const [autonomyLevel, setAutonomyLevel] = useState(String(active?.autonomy_level ?? 1));
   const [mandate, setMandate] = useState(active?.mandate ?? "");
   const [changeNote, setChangeNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -45,6 +46,7 @@ export function ExecutiveRevisionsPanel({ executive, providerStatus, onUpdated, 
         provider_kind: providerKind,
         model_name: modelName.trim() || undefined,
         model_profile_ref: modelName.trim() || undefined,
+        autonomy_level: Number(autonomyLevel),
         mandate: mandate.trim() !== active?.mandate ? mandate.trim() : undefined,
         change_note: changeNote.trim() || "Updated model/provider configuration",
       });
@@ -129,6 +131,21 @@ export function ExecutiveRevisionsPanel({ executive, providerStatus, onUpdated, 
                 placeholder={providerStatus?.default_model ?? "e.g. openai/gpt-oss-20b"}
                 aria-label="Model identifier"
               />
+            </label>
+            <label className="flex flex-col gap-1 text-caption text-muted-foreground">
+              Autonomy level (0-4)
+              <select
+                aria-label="Autonomy level"
+                value={autonomyLevel}
+                onChange={(e) => setAutonomyLevel(e.target.value)}
+                className="h-9 rounded-md border border-rule bg-surface px-2.5 text-small text-foreground"
+              >
+                <option value="0">Level 0 · Observe &amp; report</option>
+                <option value="1">Level 1 · Research &amp; recommend</option>
+                <option value="2">Level 2 · Reversible internal tasks</option>
+                <option value="3">Level 3 · Multi-agent coordination</option>
+                <option value="4">Level 4 · Founder approval required</option>
+              </select>
             </label>
           </div>
           <label className="flex flex-col gap-1 text-caption text-muted-foreground">

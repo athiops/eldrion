@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DecisionCenterPanel } from "./decision-center-panel";
 import { DepartmentsOkrPanel } from "./departments-okr-panel";
 import { ExecutiveRevisionsPanel } from "./executive-revisions-drawer";
+import { WorkforceRunsPanel } from "./workforce-runs-panel";
 
 const approveMock = vi.fn().mockResolvedValue({ status: "executed" });
 const rejectMock = vi.fn().mockResolvedValue({ status: "rejected" });
@@ -148,6 +149,85 @@ vi.mock("./hooks", () => ({
     isLoading: false,
     mutate: vi.fn(),
   }),
+  useWorkforce: () => ({
+    data: [
+      {
+        id: "ag-1",
+        public_id: "ag_1",
+        name: "Ops Worker",
+        title: "Specialist",
+        capabilities: "ops",
+        adapter_type: "mailbox",
+        status: "ready",
+        is_orchestrator: false,
+        open_handoffs: 1,
+        departments: [{ department_id: "d-eng", department_name: "Engineering", role_label: "Executor", allowed_scopes: [] }],
+      },
+    ],
+    isLoading: false,
+    mutate: vi.fn(),
+  }),
+  useCoordinationRuns: () => ({
+    data: [
+      {
+        id: "run-1",
+        public_id: "crd_1",
+        objective: "Verify backup plan",
+        status: "running",
+        initiator_name: "AI CEO",
+        max_depth: 3,
+        max_steps: 12,
+        step_count: 1,
+        tokens_used: 0,
+        execution_budget_tokens: 50000,
+        provider_calls: 0,
+        conflict_summary: "",
+        ceo_consolidation: "",
+        created_at: "2027-01-01T00:00:00Z",
+        steps: [
+          {
+            id: "step-1",
+            from_role: "ceo",
+            to_role: "cto",
+            to_agent_name: null,
+            handoff_id: null,
+            depth: 0,
+            instruction: "Audit backups",
+            status: "failed",
+            position: "",
+            error: "Timeout",
+            model_used: null,
+            provider_used: null,
+            blocking_objections: [],
+            latency_ms: null,
+          },
+        ],
+      },
+    ],
+    isLoading: false,
+    mutate: vi.fn(),
+  }),
+  useOperationalAlerts: () => ({
+    data: [
+      {
+        id: "al-1",
+        alert_kind: "department_bottleneck",
+        severity: "critical",
+        entity_type: "department",
+        entity_id: "d-eng",
+        title: "Engineering bottleneck",
+        details: "2 blocked OKRs",
+        confidence: "high",
+        recommended_action: "Rebalance workforce",
+        responsible_role: "cto",
+        requires_founder_approval: true,
+        resolved_at: null,
+        created_at: "2027-01-01T00:00:00Z",
+      },
+    ],
+    isLoading: false,
+    mutate: vi.fn(),
+  }),
 }));
 
 afterEach(() => {
@@ -222,5 +302,15 @@ describe("Phase 4 Executive Office deferred Phase 3 panels", () => {
     await waitFor(() => {
       expect(approveMock).toHaveBeenCalledWith("apr-1");
     });
+  });
+
+  it("Phase 5: shows autonomy level selector and proactive intelligence findings with retry/dispatch", () => {
+    render(<WorkforceRunsPanel />);
+    expect(screen.getByText("Engineering bottleneck")).toBeTruthy();
+    expect(screen.getByText("Recommended: Rebalance workforce")).toBeTruthy();
+    expect(screen.getByText("Founder approval")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Retry/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Dispatch/i })).toBeTruthy();
+    expect(screen.getAllByText("Ops Worker").length).toBeGreaterThanOrEqual(1);
   });
 });
