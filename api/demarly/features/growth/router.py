@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Query
 
 from demarly.auth import Principal, current_principal
 
-from . import orchestration, service
+from . import orchestration, sales_execution, service
 from .schemas import (
     CompanyCreate,
     CompetitorCreate,
@@ -20,10 +20,14 @@ from .schemas import (
     OutreachCreate,
     PipelineCreate,
     PipelinePatch,
+    ProposalCreate,
     ProspectEvidenceRefresh,
+    QuotationCreate,
+    QuotationPricingPatch,
     RetentionCreate,
     RetentionPatch,
     RevenueEntryCreate,
+    SalesEventCreate,
 )
 
 router = APIRouter(prefix="/growth", tags=["growth"])
@@ -253,3 +257,83 @@ async def get_prospect_research(company_id: UUID, principal: Owner) -> dict[str,
 @router.post("/prospects/research-steps/{step_id}/retry")
 async def retry_research_step(step_id: UUID, principal: Owner) -> dict[str, Any]:
     return await orchestration.retry_research_step(principal.tenant_id, principal.user_id, step_id)
+
+
+# --- Phase 7 Checkpoint 3: Sales Execution & Customer Conversion ---
+
+
+@router.get("/proposals")
+async def list_proposals(principal: Owner, include_simulated: bool = Query(False)) -> list[dict[str, Any]]:
+    return await sales_execution.list_proposals(principal.tenant_id, include_simulated=include_simulated)
+
+
+@router.post("/proposals", status_code=201)
+async def create_proposal(body: ProposalCreate, principal: Owner) -> dict[str, Any]:
+    return await sales_execution.create_proposal(principal.tenant_id, principal.user_id, body.model_dump())
+
+
+@router.post("/proposals/{proposal_id}/submit-approval")
+async def submit_proposal_approval(proposal_id: UUID, principal: Owner) -> dict[str, Any]:
+    return await sales_execution.submit_proposal_for_approval(principal.tenant_id, principal.user_id, proposal_id)
+
+
+@router.post("/proposals/{proposal_id}/deliver")
+async def deliver_proposal(proposal_id: UUID, principal: Owner) -> dict[str, Any]:
+    return await sales_execution.deliver_proposal(principal.tenant_id, principal.user_id, proposal_id)
+
+
+@router.get("/quotations")
+async def list_quotations(principal: Owner, include_simulated: bool = Query(False)) -> list[dict[str, Any]]:
+    return await sales_execution.list_quotations(principal.tenant_id, include_simulated=include_simulated)
+
+
+@router.post("/quotations", status_code=201)
+async def create_quotation(body: QuotationCreate, principal: Owner) -> dict[str, Any]:
+    return await sales_execution.create_quotation(principal.tenant_id, principal.user_id, body.model_dump())
+
+
+@router.post("/quotations/{quote_id}/submit-approval")
+async def submit_quotation_approval(quote_id: UUID, principal: Owner) -> dict[str, Any]:
+    return await sales_execution.submit_quotation_for_approval(principal.tenant_id, principal.user_id, quote_id)
+
+
+@router.patch("/quotations/{quote_id}/pricing")
+async def update_quotation_pricing(
+    quote_id: UUID, body: QuotationPricingPatch, principal: Owner
+) -> dict[str, Any]:
+    return await sales_execution.update_quotation_pricing(
+        principal.tenant_id, principal.user_id, quote_id, body.model_dump(exclude_unset=True)
+    )
+
+
+@router.get("/sales-events")
+async def list_sales_events(principal: Owner, include_simulated: bool = Query(False)) -> list[dict[str, Any]]:
+    return await sales_execution.list_sales_events(principal.tenant_id, include_simulated=include_simulated)
+
+
+@router.post("/sales-events", status_code=201)
+async def create_sales_event(body: SalesEventCreate, principal: Owner) -> dict[str, Any]:
+    return await sales_execution.record_sales_event(principal.tenant_id, principal.user_id, body.model_dump())
+
+
+@router.get("/approval-history")
+async def list_approval_history(
+    principal: Owner,
+    entity_type: str | None = Query(None),
+    entity_id: UUID | None = Query(None),
+) -> list[dict[str, Any]]:
+    return await sales_execution.get_approval_history(
+        principal.tenant_id, entity_type=entity_type, entity_id=entity_id
+    )
+
+
+@router.get("/conversion-metrics")
+async def get_conversion_metrics(
+    principal: Owner, include_simulated: bool = Query(False)
+) -> dict[str, Any]:
+    return await sales_execution.conversion_metrics(principal.tenant_id, include_simulated=include_simulated)
+
+
+@router.get("/daily-briefing")
+async def get_daily_briefing(principal: Owner) -> dict[str, Any]:
+    return await sales_execution.founder_daily_briefing_v2(principal.tenant_id)

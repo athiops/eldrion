@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
@@ -196,10 +196,15 @@ class PipelinePatch(BaseModel):
 class OutreachCreate(BaseModel):
     pipeline_item_id: UUID | None = None
     contact_id: UUID | None = None
+    email_account_id: UUID | None = None
+    email_thread_id: UUID | None = None
     channel: OutreachChannel = "email"
     subject: str = Field(min_length=2, max_length=240)
     body_text: str = Field(min_length=5, max_length=8000)
     tone: str = Field(default="professional", max_length=40)
+    recipient_channel: str = Field(default="", max_length=240)
+    follow_up_due_date: date | None = None
+    idempotency_key: str = Field(default="", max_length=160)
     is_simulated: bool = False
 
 
@@ -253,3 +258,82 @@ class ProspectEvidenceRefresh(BaseModel):
     confidence: Confidence | None = None
     evidence_expiry_days: int | None = Field(default=None, ge=7, le=365)
     reason: str = Field(default="Manual evidence refresh", max_length=400)
+
+
+LostReason = Literal[
+    "", "price", "timing", "budget", "missing_capability",
+    "competition", "trust", "poor_qualification", "no_response",
+]
+SalesEventKind = Literal[
+    "outreach_drafted", "approval_pending", "outreach_sent",
+    "reply_received", "meeting_requested", "meeting_completed",
+    "proposal_requested", "proposal_delivered", "negotiation",
+    "won", "lost", "no_response",
+]
+
+
+class ProposalCreate(BaseModel):
+    company_id: UUID
+    pipeline_item_id: UUID | None = None
+    offer_id: UUID | None = None
+    proposal_group_id: UUID | None = None
+    title: str = Field(min_length=3, max_length=240)
+    problem_evidence: str = Field(default="", max_length=4000)
+    opportunity_summary: str = Field(default="", max_length=4000)
+    solution_scope: str = Field(default="", max_length=6000)
+    deliverables: list[str] = Field(default_factory=list, max_length=30)
+    exclusions: list[str] = Field(default_factory=list, max_length=30)
+    timeline_weeks: int | None = Field(default=None, ge=0, le=104)
+    milestones: list[dict[str, Any]] = Field(default_factory=list, max_length=15)
+    payment_schedule: list[dict[str, Any]] | None = None
+    currency: CurrencyCode | None = None
+    price_amount: Decimal | None = Field(default=None, ge=0)
+    discount_pct: Decimal = Field(default=Decimal("0"), ge=0, le=100)
+    labor_cost_usd: Decimal | None = Field(default=None, ge=0)
+    infra_cost_usd: Decimal | None = Field(default=None, ge=0)
+    third_party_cost_usd: Decimal | None = Field(default=None, ge=0)
+    commercial_risks: str = Field(default="", max_length=2000)
+    valid_until: date | None = None
+    change_summary: str = Field(default="", max_length=500)
+    is_simulated: bool = False
+
+
+class QuotationCreate(BaseModel):
+    company_id: UUID
+    proposal_id: UUID | None = None
+    offer_id: UUID | None = None
+    quote_group_id: UUID | None = None
+    currency: CurrencyCode = "INR"
+    subtotal_amount: Decimal = Field(ge=0)
+    discount_pct: Decimal = Field(default=Decimal("0"), ge=0, le=100)
+    labor_cost_usd: Decimal = Field(default=Decimal("0"), ge=0)
+    infra_cost_usd: Decimal = Field(default=Decimal("0"), ge=0)
+    third_party_cost_usd: Decimal = Field(default=Decimal("0"), ge=0)
+    payment_milestones: list[dict[str, Any]] = Field(default_factory=list, max_length=10)
+    valid_until: date | None = None
+    is_simulated: bool = False
+
+
+class QuotationPricingPatch(BaseModel):
+    currency: CurrencyCode | None = None
+    subtotal_amount: Decimal | None = Field(default=None, ge=0)
+    discount_pct: Decimal | None = Field(default=None, ge=0, le=100)
+    labor_cost_usd: Decimal | None = Field(default=None, ge=0)
+    infra_cost_usd: Decimal | None = Field(default=None, ge=0)
+    third_party_cost_usd: Decimal | None = Field(default=None, ge=0)
+    reason: str = Field(default="Pricing or cost updated", max_length=400)
+
+
+class SalesEventCreate(BaseModel):
+    company_id: UUID
+    pipeline_item_id: UUID | None = None
+    outreach_id: UUID | None = None
+    proposal_id: UUID | None = None
+    email_thread_id: UUID | None = None
+    event_kind: SalesEventKind
+    lost_reason: LostReason = ""
+    summary: str = Field(min_length=2, max_length=1000)
+    customer_response: str = Field(default="", max_length=4000)
+    objection_note: str = Field(default="", max_length=2000)
+    evidence_ref: str = Field(default="", max_length=500)
+    is_simulated: bool = False

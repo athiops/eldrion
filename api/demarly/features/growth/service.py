@@ -734,31 +734,52 @@ async def list_outreach(tenant_id: UUID) -> list[dict[str, Any]]:
 async def create_outreach_draft(tenant_id: UUID, user_id: UUID, data: dict[str, Any]) -> dict[str, Any]:
     await exec_service._require_company_tenant(tenant_id)
     sh = _subject_hash(data["subject"])
+    sending_addr = ""
+    if data.get("email_account_id"):
+        acct = await db.fetchrow(
+            "SELECT address, status FROM email_accounts WHERE tenant_id = $1 AND id = $2 AND status <> 'disconnected'",
+            tenant_id,
+            data["email_account_id"],
+        )
+        if acct is None:
+            raise Forbidden(
+                "Email account does not belong to this company workspace.", code="email_account_isolation"
+            )
+        sending_addr = acct["address"]
     try:
         row = await db.fetchrow(
             """
             INSERT INTO growth_outreach_drafts (
-                tenant_id, pipeline_item_id, contact_id, channel, subject, subject_hash,
-                body_text, tone, status, created_by, is_simulated
+                tenant_id, pipeline_item_id, contact_id, email_account_id, email_thread_id,
+                sending_account_address, recipient_channel, channel, subject, subject_hash,
+                body_text, tone, follow_up_due_date, idempotency_key, status, created_by, is_simulated
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'draft', $9, $10)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'draft', $15, $16)
             RETURNING *
             """,
             tenant_id,
             data.get("pipeline_item_id"),
             data.get("contact_id"),
+            data.get("email_account_id"),
+            data.get("email_thread_id"),
+            sending_addr,
+            data.get("recipient_channel", ""),
             data["channel"],
             data["subject"].strip(),
             sh,
             data["body_text"],
             data.get("tone", "professional"),
+            data.get("follow_up_due_date"),
+            (data.get("idempotency_key") or "").strip(),
             user_id,
             bool(data.get("is_simulated", False)),
         )
     except UniqueViolationError as exc:
-        raise Conflict("Duplicate outreach message to this contact already exists.", code="duplicate_outreach") from exc
+        raise Conflict(
+            "Duplicate outreach message or idempotency key already exists.", code="duplicate_outreach"
+        ) from exc
     except ForeignKeyViolationError as exc:
-        raise BadRequest("Referenced pipeline item or contact not found.") from exc
+        raise BadRequest("Referenced pipeline item, contact, or email thread not found.") from exc
     return dict(row)
 
 
@@ -844,10 +865,39 @@ async def send_outreach(tenant_id: UUID, user_id: UUID, draft_id: UUID) -> dict[
             f"Founder approval not granted (decision status: {dec_status}).",
             code="founder_approval_required",
         )
+    # Honest email OAuth check when linked to a non-local_test real provider account.
+    if draft.get("email_account_id") and not draft.get("is_simulated"):
+        from demarly.features.email_intel import service as email_service
+
+        acct = await db.fetchrow(
+            """
+            SELECT provider, status, (length(oauth_secret_key) > 0) AS has_cred
+            FROM email_accounts
+            WHERE tenant_id = $1 AND id = $2
+            """,
+            tenant_id,
+            draft["email_account_id"],
+        )
+        oauth = email_service.oauth_status()
+        needs_oauth = (
+            acct
+            and acct["provider"] in ("gmail", "outlook")
+            and oauth.get(acct["provider"]) != "configured"
+            and not acct["has_cred"]
+        )
+        if needs_oauth:
+            reason = f"Live {acct['provider']} OAuth credentials unconfigured — external send BLOCKED."
+            await db.execute(
+                "UPDATE growth_outreach_drafts SET send_blocked_reason = $3 WHERE tenant_id = $1 AND id = $2",
+                tenant_id,
+                draft_id,
+                reason,
+            )
+            raise Forbidden(reason, code="email_oauth_blocked")
     updated = await db.fetchrow(
         """
         UPDATE growth_outreach_drafts
-        SET status = 'sent', sent_at = now()
+        SET status = 'sent', sent_at = now(), send_blocked_reason = ''
         WHERE tenant_id = $1 AND id = $2
         RETURNING *
         """,
