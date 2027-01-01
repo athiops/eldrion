@@ -18,6 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { api, isApiError } from "@/lib/api";
 
+import { AcquisitionTab } from "./acquisition-tab";
 import { ProspectIntelligenceTab } from "./prospect-intelligence-tab";
 import { SalesExecutionTab } from "./sales-execution-tab";
 
@@ -192,6 +193,7 @@ export function GrowthRevenueView() {
           <TabsTab value="brief">Revenue Brief</TabsTab>
           <TabsTab value="offers">Offers &amp; Margin</TabsTab>
           <TabsTab value="intel">Prospect Intelligence</TabsTab>
+          <TabsTab value="acquisition">Acquisition &amp; Delivery</TabsTab>
           <TabsTab value="sales">Sales Execution</TabsTab>
           <TabsTab value="pipeline">Prospects &amp; Pipeline</TabsTab>
           <TabsTab value="outreach">Outreach &amp; Approvals</TabsTab>
@@ -341,6 +343,10 @@ export function GrowthRevenueView() {
 
         <TabsPanel value="intel">
           <ProspectIntelligenceTab />
+        </TabsPanel>
+
+        <TabsPanel value="acquisition">
+          <AcquisitionTab />
         </TabsPanel>
 
         <TabsPanel value="sales">

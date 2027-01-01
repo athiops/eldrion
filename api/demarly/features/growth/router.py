@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Query
 
 from demarly.auth import Principal, current_principal
 
-from . import orchestration, sales_execution, service
+from . import acquisition_pack, orchestration, sales_execution, service
 from .schemas import (
     CompanyCreate,
     CompetitorCreate,
@@ -337,3 +337,22 @@ async def get_conversion_metrics(
 @router.get("/daily-briefing")
 async def get_daily_briefing(principal: Owner) -> dict[str, Any]:
     return await sales_execution.founder_daily_briefing_v2(principal.tenant_id)
+
+
+# --- Phase 7 Checkpoint 6: Top-5 Acquisition Dossiers, Delivery Pack & Revenue Target Plan ---
+
+
+@router.get("/acquisition-dossiers")
+async def get_acquisition_dossiers(principal: Owner) -> dict[str, Any]:
+    await sales_execution.exec_service._require_company_tenant(principal.tenant_id)
+    return await acquisition_pack.get_acquisition_pack()
+
+
+@router.post("/acquisition-dossiers/seed")
+async def seed_acquisition_dossiers(principal: Owner) -> dict[str, Any]:
+    return await acquisition_pack.seed_checkpoint6_pack(principal.tenant_id, principal.user_id)
+
+
+@router.get("/revenue-execution")
+async def get_revenue_execution(principal: Owner) -> dict[str, Any]:
+    return await acquisition_pack.revenue_execution_overview(principal.tenant_id)
