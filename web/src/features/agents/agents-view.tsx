@@ -16,6 +16,7 @@ import { AgentDetail } from "./agent-detail";
 import { AgentList, AgentViewSwitch, type AgentView } from "./agent-list";
 import { AgentMap } from "./agent-map";
 import { ErrorNotice } from "./error-notice";
+import { ExternalWorkforcePanel } from "./external-workforce-panel";
 import { useAgentEvents, useAgents, useManagedOptions } from "./hooks";
 import { ManagedCreateSheet } from "./managed-create-sheet";
 import { FirstAgent } from "./team-overview";
@@ -73,6 +74,8 @@ export function AgentsView() {
       ) : (
         <AgentList agents={agents} selectedId={openId} onOpen={onOpen} />
       )}
+
+      {!onlyOrchestrator && agents ? <ExternalWorkforcePanel /> : null}
 
       {managedOptions ? (
         <ManagedCreateSheet
