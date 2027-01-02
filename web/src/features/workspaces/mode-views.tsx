@@ -43,12 +43,14 @@ function StatTile({ label, value }: { label: string; value: number }) {
 function CommandCard({ card, href, description }: { card: CommandWorkspaceCard; href: string; description: string }) {
   return (
     <Panel>
-      <PanelHeader>
-        <div>
+      <PanelHeader className="flex-nowrap items-start">
+        <div className="min-w-0">
           <PanelTitle>{card.name}</PanelTitle>
           <PanelDescription>{description}</PanelDescription>
         </div>
-        <Badge variant="strong">{card.kind === "personal" ? "Private" : "Company"}</Badge>
+        <Badge variant="strong" className="shrink-0">
+          {card.kind === "personal" ? "Private" : "Company"}
+        </Badge>
       </PanelHeader>
       <PanelBody className="flex flex-col gap-4">
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">

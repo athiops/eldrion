@@ -190,17 +190,23 @@ export function GrowthRevenueView() {
       {msg ? <Notice tone="success" title="Updated">{msg}</Notice> : null}
 
       <Tabs defaultValue="brief" className="mt-4 flex flex-col gap-4">
-        <TabsList className="gap-4">
-          <TabsTab value="brief">Revenue Brief</TabsTab>
-          <TabsTab value="offers">Offers</TabsTab>
-          <TabsTab value="intel">Prospect Intelligence</TabsTab>
-          <TabsTab value="acquisition">Acquisition</TabsTab>
-          <TabsTab value="sales">Sales</TabsTab>
-          <TabsTab value="pipeline">Pipeline</TabsTab>
-          <TabsTab value="outreach">Outreach</TabsTab>
-          <TabsTab value="retention">Retention</TabsTab>
-          <TabsTab value="operations">Ledger &amp; Ops</TabsTab>
-        </TabsList>
+        <div className="relative">
+          <TabsList aria-label="Growth sections" className="snap-x snap-mandatory gap-4 pr-8 sm:pr-0">
+            <TabsTab value="brief" className="snap-start">Revenue Brief</TabsTab>
+            <TabsTab value="offers" className="snap-start">Offers</TabsTab>
+            <TabsTab value="intel" className="snap-start">Prospect Intelligence</TabsTab>
+            <TabsTab value="acquisition" className="snap-start">Acquisition</TabsTab>
+            <TabsTab value="sales" className="snap-start">Sales</TabsTab>
+            <TabsTab value="pipeline" className="snap-start">Pipeline</TabsTab>
+            <TabsTab value="outreach" className="snap-start">Outreach</TabsTab>
+            <TabsTab value="retention" className="snap-start">Retention</TabsTab>
+            <TabsTab value="operations" className="snap-start">Ledger &amp; Ops</TabsTab>
+          </TabsList>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-background to-transparent sm:hidden"
+          />
+        </div>
 
         <TabsPanel value="brief" className="flex flex-col gap-4">
           {brief.error ? (

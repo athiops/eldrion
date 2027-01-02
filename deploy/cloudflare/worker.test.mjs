@@ -133,3 +133,42 @@ test("disabling Boat restarts the API without the managed-agent credentials", as
   assert.equal(runtime.bootMode, "disabled");
   for (const name of Object.keys(boatSettings)) assert.equal(runtime.envVars[name], undefined);
 });
+
+const integrationSettings = {
+  OPENAI_API_KEY: "test-openai-key",
+  ANTHROPIC_API_KEY: "test-anthropic-key",
+  GMAIL_CLIENT_ID: "test-gmail-id",
+  GMAIL_CLIENT_SECRET: "test-gmail-secret",
+  MICROSOFT_CLIENT_ID: "test-ms-id",
+  MICROSOFT_CLIENT_SECRET: "test-ms-secret",
+  GITHUB_TOKEN: "test-github-token",
+  VERCEL_TOKEN: "test-vercel-token",
+};
+
+test("optional integration settings are forwarded only when configured", async () => {
+  const unsetEnv = await apiEnvironment("disabled");
+  for (const name of Object.keys(integrationSettings)) assert.equal(unsetEnv[name], undefined);
+
+  const origin = "http://127.0.0.1:18787";
+  const api = new ApiContainer();
+  api.env = {
+    PUBLIC_API_URL: origin,
+    PUBLIC_WEB_URL: origin,
+    MCP_ORIGINS: origin,
+    STORAGE_BACKEND: "disk",
+    DATABASE_URL: "postgresql://localhost/demarly_worker_test",
+    SECRETS_KEY: "test-app-key",
+    OWNER_PASSWORD_HASH: "test-password-hash",
+    ...integrationSettings,
+  };
+  api.ctx = {
+    container: { running: false, monitor: async () => {} },
+    storage: { get: async () => "disabled", put: async () => {} },
+  };
+  api.getState = async () => ({ status: "healthy" });
+  api.containerFetch = () => new Response("healthy");
+  let forwarded;
+  api.startAndWaitForPorts = async ({ startOptions: { envVars } }) => { forwarded = envVars; };
+  assert.equal((await api.fetch(new Request(`${origin}/api/health`))).status, 200);
+  for (const [name, value] of Object.entries(integrationSettings)) assert.equal(forwarded[name], value);
+});
