@@ -298,6 +298,21 @@ def _extract_content_and_usage(envelope: dict[str, Any], provider_kind: str) -> 
     return str(envelope["choices"][0]["message"]["content"]), usage
 
 
+_DEFAULT_BASE_URLS: dict[str, str] = {
+    "openai_compatible": "https://api.openai.com/v1",
+    "anthropic_compatible": "https://api.anthropic.com/v1",
+    "openrouter": "https://openrouter.ai/api/v1",
+}
+
+
+def _redact_secret_text(text: str, secret: str | None) -> str:
+    """Strip any accidental secret value from provider error strings before returning or storing."""
+    out = str(text or "")
+    if secret and len(secret) >= 4:
+        out = out.replace(secret, "[REDACTED]")
+    return out[:300]
+
+
 async def resolve_provider_config(
     tenant_id: UUID,
     revision: dict[str, Any] | None,
@@ -308,9 +323,7 @@ async def resolve_provider_config(
     provider_kind = (revision or {}).get("provider_kind") or "workspace_default"
     model = model_override or config.model
     api_key = config.api_key.get_secret_value() if config.api_key else None
-    base_url = config.base_url
-    if provider_kind == "openrouter" and not base_url:
-        base_url = "https://openrouter.ai/api/v1"
+    base_url = config.base_url or _DEFAULT_BASE_URLS.get(provider_kind)
     label = f"{provider_kind}:{source}" if source != "none" else provider_kind
     return base_url, model, api_key, label
 
@@ -382,6 +395,8 @@ async def test_provider_connection(
                 endpoint += "/chat/completions"
             if api_key:
                 headers["Authorization"] = f"Bearer {api_key}"
+            if provider_kind == "openrouter" or "openrouter.ai" in endpoint:
+                headers["X-Title"] = "Eldrion Command Center"
             payload = {
                 "model": effective_model,
                 "max_tokens": 8,
@@ -398,6 +413,16 @@ async def test_provider_connection(
                     resp = await client.post(endpoint, json=payload)
         latency_ms = int((time.monotonic() - started) * 1000)
         if resp.status_code == 429:
+            await record_provider_verification(
+                tenant_id,
+                base_url=base_url,
+                model=effective_model,
+                api_key=api_key,
+                verified=False,
+                status="rate_limited",
+                error="Provider returned HTTP 429 (rate limited).",
+                via_override=_TRANSPORT_OVERRIDE is not None,
+            )
             return {
                 "ok": False,
                 "status": "rate_limited",
@@ -432,6 +457,7 @@ async def test_provider_connection(
             "via_override": _TRANSPORT_OVERRIDE is not None,
         }
     except (TimeoutError, httpx.TimeoutException) as exc:
+        safe_err = _redact_secret_text(str(exc), api_key)
         await record_provider_verification(
             tenant_id,
             base_url=base_url,
@@ -439,7 +465,7 @@ async def test_provider_connection(
             api_key=api_key,
             verified=False,
             status="timeout",
-            error=str(exc)[:300],
+            error=safe_err,
             via_override=_TRANSPORT_OVERRIDE is not None,
         )
         return {
@@ -447,10 +473,11 @@ async def test_provider_connection(
             "status": "timeout",
             "provider": provider_label,
             "model": effective_model,
-            "error": str(exc)[:300],
+            "error": safe_err,
         }
     except (httpx.HTTPError, UnsafeUrlError, ValueError) as exc:
         http_status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+        safe_err = _redact_secret_text(str(exc), api_key)
         await record_provider_verification(
             tenant_id,
             base_url=base_url,
@@ -458,7 +485,7 @@ async def test_provider_connection(
             api_key=api_key,
             verified=False,
             status="provider_error",
-            error=str(exc)[:300],
+            error=safe_err,
             via_override=_TRANSPORT_OVERRIDE is not None,
         )
         return {
@@ -467,7 +494,7 @@ async def test_provider_connection(
             "http_status": http_status,
             "provider": provider_label,
             "model": effective_model,
-            "error": str(exc)[:300],
+            "error": safe_err,
         }
 
 

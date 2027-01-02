@@ -22,16 +22,133 @@ from demarly.features.connectors import approvals as connector_approvals
 from demarly.features.intelligence import service as intel_service
 from demarly.ids import new_public_id
 
-from . import classifier
+from . import classifier, providers
 
 
 def oauth_status() -> dict[str, Any]:
-    gmail_ok = bool(os.environ.get("GMAIL_CLIENT_ID") or os.environ.get("COMPOSIO_API_KEY"))
-    outlook_ok = bool(os.environ.get("MICROSOFT_CLIENT_ID") or os.environ.get("COMPOSIO_API_KEY"))
+    gmail_ok = bool(providers.oauth_client_config("gmail") or os.environ.get("COMPOSIO_API_KEY"))
+    outlook_ok = bool(providers.oauth_client_config("outlook") or os.environ.get("COMPOSIO_API_KEY"))
     return {
         "gmail": "configured" if gmail_ok else "blocked_unconfigured",
         "outlook": "configured" if outlook_ok else "blocked_unconfigured",
+        "gmail_missing": providers.missing_env_vars("gmail"),
+        "outlook_missing": providers.missing_env_vars("outlook"),
     }
+
+
+async def start_oauth(
+    tenant_id: UUID,
+    user_id: UUID,
+    *,
+    provider: str,
+    redirect_uri: str,
+    address_hint: str = "",
+) -> dict[str, Any]:
+    if provider not in ("gmail", "outlook"):
+        raise BadRequest("OAuth is supported for gmail and outlook only.")
+    return await providers.build_authorization_url(
+        tenant_id, user_id, provider=provider, redirect_uri=redirect_uri, address_hint=address_hint
+    )
+
+
+async def complete_oauth(
+    tenant_id: UUID,
+    user_id: UUID,
+    *,
+    provider: str,
+    code: str,
+    state: str,
+    address: str = "",
+) -> dict[str, Any]:
+    import json
+
+    state_data = await providers.consume_oauth_state(tenant_id, provider, state, user_id=user_id)
+    tokens = await providers.exchange_code_for_tokens(
+        provider,
+        code=code,
+        redirect_uri=str(state_data["redirect_uri"]),
+    )
+    resolved_address = (address or str(state_data.get("address_hint") or "")).strip().lower()
+    if not resolved_address:
+        raise BadRequest("Email address is required to complete OAuth connection.")
+    secret_key = f"email/oauth/{uuid4().hex}"
+    await secrets.put_secret(tenant_id, secret_key, json.dumps(tokens))
+    row = await db.fetchrow(
+        """
+        INSERT INTO email_accounts (
+            tenant_id, provider, address, display_name, oauth_secret_key, scopes, status, created_by
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, 'connected', $7)
+        ON CONFLICT (tenant_id, lower(address)) DO UPDATE
+        SET oauth_secret_key = EXCLUDED.oauth_secret_key,
+            status = 'connected',
+            scopes = EXCLUDED.scopes
+        RETURNING id, provider, address, display_name, scopes, autonomy_level,
+                  status, last_sync_at, (length(oauth_secret_key) > 0) AS has_credentials, created_at
+        """,
+        tenant_id,
+        provider,
+        resolved_address,
+        resolved_address,
+        secret_key,
+        [s for s in str(tokens.get("scope") or "").split() if s][:15],
+        user_id,
+    )
+    await log_activity(
+        tenant_id,
+        actor_type="user",
+        actor_id=user_id,
+        action="email.oauth.connected",
+        entity_type="email_account",
+        entity_id=row["id"],
+        details={"provider": provider, "address": resolved_address},
+    )
+    return dict(row)
+
+
+async def sync_account(tenant_id: UUID, user_id: UUID, account_id: UUID, *, max_results: int = 20) -> dict[str, Any]:
+    acc = await db.fetchrow(
+        "SELECT id, provider, address, oauth_secret_key, status FROM email_accounts WHERE tenant_id = $1 AND id = $2",
+        tenant_id,
+        account_id,
+    )
+    if acc is None:
+        raise NotFound("Email account not found in this workspace.")
+    if acc["provider"] not in ("gmail", "outlook"):
+        return {"synced": 0, "skipped_duplicates": 0, "status": "local_test_no_sync"}
+    if not acc["oauth_secret_key"]:
+        return {
+            "synced": 0,
+            "skipped_duplicates": 0,
+            "status": "blocked_unconfigured",
+            "message": "No OAuth credentials stored for this mailbox.",
+        }
+    fetched = await providers.fetch_messages(
+        tenant_id, acc["oauth_secret_key"], acc["provider"], max_results=max_results
+    )
+    synced = 0
+    duplicates = 0
+    for msg in fetched:
+        try:
+            await ingest_message(tenant_id, {"account_id": account_id, **msg})
+            synced += 1
+        except Conflict:
+            duplicates += 1
+    await db.execute(
+        "UPDATE email_accounts SET last_sync_at = now() WHERE tenant_id = $1 AND id = $2",
+        tenant_id,
+        account_id,
+    )
+    await log_activity(
+        tenant_id,
+        actor_type="user",
+        actor_id=user_id,
+        action="email.account.synced",
+        entity_type="email_account",
+        entity_id=account_id,
+        details={"provider": acc["provider"], "synced": synced, "duplicates": duplicates},
+    )
+    return {"synced": synced, "skipped_duplicates": duplicates, "status": "ok"}
 
 
 async def _tenant_kind(tenant_id: UUID) -> str:
@@ -378,7 +495,8 @@ async def send_draft(tenant_id: UUID, user_id: UUID, draft_id: UUID) -> dict[str
     """Enforce server-side founder approval and idempotency before sending any email."""
     draft = await db.fetchrow(
         """
-        SELECT d.*, a.address AS sending_account, a.provider AS sending_provider
+        SELECT d.*, a.address AS sending_account, a.provider AS sending_provider,
+               a.oauth_secret_key AS sending_secret_key
         FROM email_drafts d
         JOIN email_accounts a ON a.tenant_id = d.tenant_id AND a.id = d.account_id
         WHERE d.tenant_id = $1 AND d.id = $2
@@ -389,7 +507,7 @@ async def send_draft(tenant_id: UUID, user_id: UUID, draft_id: UUID) -> dict[str
     if draft is None:
         raise NotFound("Draft not found in this workspace.")
     if draft["status"] == "sent":
-        return {**dict(draft), "duplicate_prevented": True}
+        return {**{k: v for k, v in dict(draft).items() if k != "sending_secret_key"}, "duplicate_prevented": True}
     if draft["approval_id"] is None:
         raise Forbidden(
             "Explicit founder approval is required before sending any email.",
@@ -406,30 +524,43 @@ async def send_draft(tenant_id: UUID, user_id: UUID, draft_id: UUID) -> dict[str
             code="founder_approval_required",
         )
 
-    # Real Gmail/Outlook sending requires live OAuth credentials AND outbound API transport.
+    # Real Gmail/Outlook sending uses the encrypted OAuth token bundle and `providers.send_remote_message`.
     # Never fabricate a sent message ID or mark a draft sent without a real provider response.
+    transport_name = "local_test_simulator"
     if draft["sending_provider"] in ("gmail", "outlook"):
-        status = oauth_status()[draft["sending_provider"]]
-        if status != "configured":
+        prov = draft["sending_provider"]
+        has_live_config = bool(providers.oauth_client_config(prov) or providers._TRANSPORT_OVERRIDE is not None)
+        if not has_live_config or not draft["sending_secret_key"]:
             return {
-                **dict(draft),
+                **{k: v for k, v in dict(draft).items() if k != "sending_secret_key"},
                 "sent": False,
                 "status": "approved",
                 "provider_status": "blocked_unconfigured",
-                "message": "Approved, but live OAuth provider credentials are not configured.",
+                "message": "Approved, but live OAuth provider credentials or stored tokens are not configured.",
             }
-        return {
-            **dict(draft),
-            "sent": False,
-            "status": "approved",
-            "provider_status": "transport_not_implemented",
-            "message": (
-                f"Approved, but live {draft['sending_provider']} outbound API transport is not yet connected. "
-                "Send externally and record the sent status manually, or wait for OAuth adapter activation."
-            ),
-        }
-
-    msg_id = f"local_sim_{uuid4().hex[:12]}"
+        try:
+            remote_res = await providers.send_remote_message(
+                tenant_id,
+                draft["sending_secret_key"],
+                prov,
+                sender=draft["sending_account"],
+                recipient=draft["recipient"],
+                subject=draft["subject"],
+                body_text=draft["body_text"],
+                idempotency_key=draft.get("idempotency_key") or str(draft_id),
+            )
+            msg_id = remote_res["provider_message_id"]
+            transport_name = remote_res["transport"]
+        except providers.EmailTransportError as exc:
+            return {
+                **{k: v for k, v in dict(draft).items() if k != "sending_secret_key"},
+                "sent": False,
+                "status": "approved",
+                "provider_status": exc.code,
+                "message": str(exc),
+            }
+    else:
+        msg_id = f"local_sim_{uuid4().hex[:12]}"
     updated = await db.fetchrow(
         """
         UPDATE email_drafts
@@ -474,14 +605,14 @@ async def send_draft(tenant_id: UUID, user_id: UUID, draft_id: UUID) -> dict[str
         details={
             "sending_account": draft["sending_account"],
             "provider": draft["sending_provider"],
-            "transport": "local_test_simulator",
+            "transport": transport_name,
         },
     )
     return {
         **dict(updated),
         "sent": True,
         "sending_account": draft["sending_account"],
-        "transport": "local_test_simulator",
+        "transport": transport_name,
     }
 
 

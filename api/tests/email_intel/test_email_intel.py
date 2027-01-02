@@ -197,16 +197,16 @@ async def test_email_intelligence_isolation_security_and_cross_dept_workflow(cli
     assert blocked_env["sent"] is False
     assert blocked_env["provider_status"] == "blocked_unconfigured"
 
-    # Even with GMAIL_CLIENT_ID set, absent real Gmail API transport must return transport_not_implemented.
+    # Even with only GMAIL_CLIENT_ID set (missing secret / tokens), must remain blocked_unconfigured.
     import os
 
     prev = os.environ.get("GMAIL_CLIENT_ID")
     os.environ["GMAIL_CLIENT_ID"] = "test-client-id"
     try:
-        honest_no_tx = (await client.post(f"/api/email/drafts/{g_draft['id']}/send")).json()
-        assert honest_no_tx["sent"] is False
-        assert honest_no_tx["status"] == "approved"
-        assert honest_no_tx["provider_status"] == "transport_not_implemented"
+        still_blocked = (await client.post(f"/api/email/drafts/{g_draft['id']}/send")).json()
+        assert still_blocked["sent"] is False
+        assert still_blocked["status"] == "approved"
+        assert still_blocked["provider_status"] == "blocked_unconfigured"
     finally:
         if prev is None:
             os.environ.pop("GMAIL_CLIENT_ID", None)

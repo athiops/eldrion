@@ -5,11 +5,11 @@ from __future__ import annotations
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
 from demarly.auth import Principal, current_principal
 
-from . import service
+from . import providers, service
 from .schemas import (
     ArtifactCreate,
     DeployReleaseIn,
@@ -28,6 +28,25 @@ Owner = Annotated[Principal, Depends(current_principal)]
 @router.get("/integrations")
 async def integrations(principal: Owner) -> dict[str, Any]:
     return service.integration_status()
+
+
+@router.get("/integrations/github/repo")
+async def github_repo_status(
+    principal: Owner,
+    owner: str = Query(..., min_length=1, max_length=100),
+    repo: str = Query(..., min_length=1, max_length=100),
+) -> dict[str, Any]:
+    await service.exec_service._require_company_tenant(principal.tenant_id)
+    return await providers.github_repo_overview(principal.tenant_id, owner, repo)
+
+
+@router.get("/integrations/vercel/deployments")
+async def vercel_deployments_status(
+    principal: Owner,
+    project_id: str = Query(..., min_length=1, max_length=120),
+) -> dict[str, Any]:
+    await service.exec_service._require_company_tenant(principal.tenant_id)
+    return await providers.vercel_project_deployments(principal.tenant_id, project_id)
 
 
 @router.post("/bootstrap")

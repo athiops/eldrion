@@ -21,6 +21,7 @@ from demarly.features.email_intel import service as email_service
 from demarly.features.executives import llm_executor
 from demarly.features.external_agents import service as ext_service
 from demarly.features.orchestrator import settings as orch_settings
+from demarly.features.product_eng import service as eng_service
 
 PRIORITY_FIVE_PROVIDERS: tuple[str, ...] = (
     "openai_dot",
@@ -209,6 +210,45 @@ async def build_ops_readiness(tenant_id: UUID) -> dict[str, Any]:
             "currently unlinked) and complete a real test handoff."
         )
 
+    # Engineering integrations (GitHub & Vercel — zero secret values exposed).
+    eng_status = eng_service.integration_status()
+    if eng_status["github"] != "configured":
+        blocked.append(
+            {
+                "integration": "github",
+                "status": "blocked_unconfigured",
+                "missing": "GITHUB_TOKEN",
+            }
+        )
+    if eng_status["vercel"] != "configured":
+        blocked.append(
+            {
+                "integration": "vercel",
+                "status": "blocked_unconfigured",
+                "missing": "VERCEL_TOKEN",
+            }
+        )
+
+    base_lower = (config.base_url or "").lower()
+    ai_providers = {
+        "openai": {
+            "configured": bool(os.environ.get("OPENAI_API_KEY") or (llm_configured and "openai" in base_lower)),
+            "missing": [] if os.environ.get("OPENAI_API_KEY") else ["OPENAI_API_KEY"],
+        },
+        "anthropic": {
+            "configured": bool(
+                os.environ.get("ANTHROPIC_API_KEY") or (llm_configured and "anthropic" in base_lower)
+            ),
+            "missing": [] if os.environ.get("ANTHROPIC_API_KEY") else ["ANTHROPIC_API_KEY"],
+        },
+        "openrouter": {
+            "configured": bool(
+                os.environ.get("OPENROUTER_API_KEY") or (llm_configured and "openrouter" in base_lower)
+            ),
+            "missing": [] if os.environ.get("OPENROUTER_API_KEY") else ["OPENROUTER_API_KEY"],
+        },
+    }
+
     return {
         "generated_at": datetime.now(UTC).isoformat(),
         "workspace_kind": tenant_kind,
@@ -227,12 +267,14 @@ async def build_ops_readiness(tenant_id: UUID) -> dict[str, Any]:
             "has_api_key": bool(config.api_key),
             "verification": llm_ver,
             "usage": llm_usage,
+            "providers": ai_providers,
         },
         "email": {
             "oauth_status": oauth,
             "accounts": email_accounts_safe,
             "live_verified": live_email_connected,
         },
+        "engineering": eng_status,
         "external_agents": {
             "priority_five": priority_5,
             "total_registered": len(ext_agents),
@@ -241,4 +283,14 @@ async def build_ops_readiness(tenant_id: UUID) -> dict[str, Any]:
         },
         "blocked_integrations": blocked,
         "required_founder_actions": founder_actions,
+        "rotation_guidance": [
+            (
+                "Rotate SECRETS_KEY by prepending a new Fernet key (comma-separated: new,old) "
+                "so existing secrets remain readable."
+            ),
+            (
+                "Rotate OAuth/API tokens by updating local .env or re-authenticating in /email, "
+                "then revoking the old vendor token."
+            ),
+        ],
     }

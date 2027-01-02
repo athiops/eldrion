@@ -30,6 +30,8 @@ def integration_status() -> dict[str, Any]:
     return {
         "github": "configured" if github_set else "blocked_unconfigured",
         "vercel": "configured" if vercel_set else "blocked_unconfigured",
+        "github_missing": [] if github_set else ["GITHUB_TOKEN"],
+        "vercel_missing": [] if vercel_set else ["VERCEL_TOKEN"],
     }
 
 

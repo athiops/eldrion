@@ -23,6 +23,14 @@ interface OpsReadinessPayload {
     configured: boolean;
     model: string | null;
     has_api_key: boolean;
+    verification?: {
+      verified: boolean;
+      status: string;
+      checked_at: string | null;
+      latency_ms: number | null;
+      error: string;
+    };
+    providers?: Record<string, { configured: boolean; missing: string[] }>;
     usage: {
       total_runs: number;
       completed_runs: number;
@@ -34,9 +42,15 @@ interface OpsReadinessPayload {
     };
   };
   email: {
-    oauth_status: { gmail: string; outlook: string };
+    oauth_status: { gmail: string; outlook: string; gmail_missing?: string[]; outlook_missing?: string[] };
     accounts: Array<{ id: string; provider: string; address: string; status: string }>;
     live_verified: boolean;
+  };
+  engineering?: {
+    github: string;
+    vercel: string;
+    github_missing?: string[];
+    vercel_missing?: string[];
   };
   external_agents: {
     priority_five: Array<{
@@ -53,6 +67,7 @@ interface OpsReadinessPayload {
   };
   blocked_integrations: Array<{ integration: string; status: string; missing: string }>;
   required_founder_actions: string[];
+  rotation_guidance?: string[];
 }
 
 export function OpsReadinessPanel() {
@@ -137,6 +152,33 @@ export function OpsReadinessPanel() {
           </TableBody>
         </Table>
 
+        {data.engineering ? (
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 text-caption">
+            <div className="rounded-md border border-rule bg-surface-muted px-3 py-2">
+              <p className="font-medium text-foreground">GitHub: {data.engineering.github === "configured" ? "Configured" : "Unconfigured"}</p>
+              {data.engineering.github_missing?.length ? (
+                <p className="text-muted-foreground">Missing: {data.engineering.github_missing.join(", ")}</p>
+              ) : null}
+            </div>
+            <div className="rounded-md border border-rule bg-surface-muted px-3 py-2">
+              <p className="font-medium text-foreground">Vercel: {data.engineering.vercel === "configured" ? "Configured" : "Unconfigured"}</p>
+              {data.engineering.vercel_missing?.length ? (
+                <p className="text-muted-foreground">Missing: {data.engineering.vercel_missing.join(", ")}</p>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        {llm.providers ? (
+          <div className="flex flex-wrap gap-2 text-caption">
+            {Object.entries(llm.providers).map(([name, info]) => (
+              <Badge key={name} variant={info.configured ? "strong" : "neutral"}>
+                {name}: {info.configured ? "Configured" : `Unconfigured (${info.missing.join(", ")})`}
+              </Badge>
+            ))}
+          </div>
+        ) : null}
+
         {data.required_founder_actions.length > 0 ? (
           <div className="rounded-md border border-rule bg-surface-muted p-3 text-caption">
             <p className="flex items-center gap-1.5 font-medium text-foreground">
@@ -146,6 +188,17 @@ export function OpsReadinessPanel() {
             <ul className="mt-1.5 list-disc space-y-1 pl-5 text-muted-foreground">
               {data.required_founder_actions.map((act, i) => (
                 <li key={i}>{act}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        {data.rotation_guidance?.length ? (
+          <div className="rounded-md border border-rule bg-surface-muted p-3 text-caption">
+            <p className="font-medium text-foreground">Credential rotation guidance</p>
+            <ul className="mt-1 list-disc space-y-1 pl-5 text-muted-foreground">
+              {data.rotation_guidance.map((g, i) => (
+                <li key={i}>{g}</li>
               ))}
             </ul>
           </div>

@@ -57,3 +57,9 @@ class FollowupCreateIn(BaseModel):
 
 class FollowupPatchIn(BaseModel):
     status: FollowupStatus
+
+
+class OAuthCallbackIn(BaseModel):
+    code: str = Field(min_length=1, max_length=2000)
+    state: str = Field(min_length=10, max_length=200)
+    address: str = Field(default="", max_length=240)

@@ -17,6 +17,7 @@ from .schemas import (
     FollowupCreateIn,
     FollowupPatchIn,
     MessageIngestIn,
+    OAuthCallbackIn,
 )
 
 router = APIRouter(prefix="/email", tags=["email"])
@@ -26,6 +27,43 @@ Owner = Annotated[Principal, Depends(current_principal)]
 @router.get("/oauth-status")
 async def oauth_status(principal: Owner) -> dict[str, Any]:
     return {"providers": service.oauth_status(), "specialists": list(classifier.EMAIL_SPECIALISTS)}
+
+
+@router.get("/oauth/{provider}/authorize")
+async def oauth_authorize(
+    provider: str,
+    principal: Owner,
+    redirect_uri: str = Query(..., min_length=8, max_length=500),
+    address_hint: str = Query("", max_length=240),
+) -> dict[str, Any]:
+    return await service.start_oauth(
+        principal.tenant_id,
+        principal.user_id,
+        provider=provider,
+        redirect_uri=redirect_uri,
+        address_hint=address_hint,
+    )
+
+
+@router.post("/oauth/{provider}/callback", status_code=201)
+async def oauth_callback(
+    provider: str,
+    body: OAuthCallbackIn,
+    principal: Owner,
+) -> dict[str, Any]:
+    return await service.complete_oauth(
+        principal.tenant_id,
+        principal.user_id,
+        provider=provider,
+        code=body.code,
+        state=body.state,
+        address=body.address,
+    )
+
+
+@router.post("/accounts/{account_id}/sync")
+async def sync_account(account_id: UUID, principal: Owner) -> dict[str, Any]:
+    return await service.sync_account(principal.tenant_id, principal.user_id, account_id)
 
 
 @router.get("/accounts")
