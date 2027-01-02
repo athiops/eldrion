@@ -77,6 +77,42 @@ class ActivityPage(BaseModel):
     has_more: bool
 
 
+@router.get("/live")
+async def live() -> JSONResponse:
+    """Lightweight liveness probe (no database dependency)."""
+    return JSONResponse(
+        {"status": "ok", "version": __version__, "time": datetime.now(UTC).isoformat()},
+        status_code=200,
+    )
+
+
+@router.get("/ready")
+async def ready(request: Request) -> JSONResponse:
+    """Strict readiness probe: returns 503 if Postgres is unreachable or migrations are pending."""
+    body: dict[str, Any] = {
+        "status": "ready",
+        "version": __version__,
+        "time": datetime.now(UTC).isoformat(),
+        "events": {"connected": events.hub_running() and events.get_hub().connected},
+        "jobs": {"worker": jobs.worker_running(), "handlers": len(jobs.registered_handlers())},
+    }
+    started = time.perf_counter()
+    try:
+        applied = {r["name"] for r in await db.fetch("SELECT name FROM schema_migrations")}
+    except Exception as exc:
+        body["status"] = "not_ready"
+        body["db"] = {"ok": False, "error": type(exc).__name__}
+        return JSONResponse(body, status_code=503)
+    known: list[str] = getattr(request.app.state, "migration_files", [])
+    pending = [name for name in known if name not in applied]
+    body["db"] = {"ok": True, "latency_ms": round((time.perf_counter() - started) * 1000, 2)}
+    body["migrations"] = {"applied": len(applied), "pending": pending}
+    if pending:
+        body["status"] = "not_ready"
+        return JSONResponse(body, status_code=503)
+    return JSONResponse(body, status_code=200)
+
+
 @router.get("/health")
 async def health(request: Request) -> JSONResponse:
     """Liveness and database check. No authentication."""

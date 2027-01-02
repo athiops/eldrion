@@ -229,15 +229,65 @@ async def build_ops_readiness(tenant_id: UUID) -> dict[str, Any]:
             }
         )
 
+    # Background job queue health (tenant-scoped counts + safe latest error snippet).
+    job_health: dict[str, Any] = {"queued": 0, "running": 0, "failed": 0, "last_failed_kind": None, "last_error": ""}
+    try:
+        jagg = await db.fetchrow(
+            """
+            SELECT count(*) FILTER (WHERE status = 'queued')::int AS queued,
+                   count(*) FILTER (WHERE status = 'running')::int AS running,
+                   count(*) FILTER (WHERE status = 'failed')::int AS failed
+            FROM jobs
+            WHERE tenant_id = $1
+            """,
+            tenant_id,
+        )
+        jerr = await db.fetchrow(
+            """
+            SELECT kind, last_error FROM jobs
+            WHERE tenant_id = $1 AND status = 'failed'
+            ORDER BY updated_at DESC LIMIT 1
+            """,
+            tenant_id,
+        )
+        if jagg:
+            job_health = {
+                "queued": int(jagg["queued"]),
+                "running": int(jagg["running"]),
+                "failed": int(jagg["failed"]),
+                "last_failed_kind": str(jerr["kind"]) if jerr else None,
+                "last_error": str(jerr["last_error"] or "")[:240] if jerr else "",
+            }
+    except Exception:
+        job_health["unavailable"] = True
+
     base_lower = (config.base_url or "").lower()
     ai_providers = {
         "openai": {
             "configured": bool(os.environ.get("OPENAI_API_KEY") or (llm_configured and "openai" in base_lower)),
+            "state": (
+                "verified"
+                if (llm_verified and "openai" in base_lower)
+                else (
+                    "configured_unverified"
+                    if (os.environ.get("OPENAI_API_KEY") or (llm_configured and "openai" in base_lower))
+                    else "unconfigured"
+                )
+            ),
             "missing": [] if os.environ.get("OPENAI_API_KEY") else ["OPENAI_API_KEY"],
         },
         "anthropic": {
             "configured": bool(
                 os.environ.get("ANTHROPIC_API_KEY") or (llm_configured and "anthropic" in base_lower)
+            ),
+            "state": (
+                "verified"
+                if (llm_verified and "anthropic" in base_lower)
+                else (
+                    "configured_unverified"
+                    if (os.environ.get("ANTHROPIC_API_KEY") or (llm_configured and "anthropic" in base_lower))
+                    else "unconfigured"
+                )
             ),
             "missing": [] if os.environ.get("ANTHROPIC_API_KEY") else ["ANTHROPIC_API_KEY"],
         },
@@ -245,8 +295,41 @@ async def build_ops_readiness(tenant_id: UUID) -> dict[str, Any]:
             "configured": bool(
                 os.environ.get("OPENROUTER_API_KEY") or (llm_configured and "openrouter" in base_lower)
             ),
+            "state": (
+                "verified"
+                if (llm_verified and "openrouter" in base_lower)
+                else (
+                    "configured_unverified"
+                    if (os.environ.get("OPENROUTER_API_KEY") or (llm_configured and "openrouter" in base_lower))
+                    else "unconfigured"
+                )
+            ),
             "missing": [] if os.environ.get("OPENROUTER_API_KEY") else ["OPENROUTER_API_KEY"],
         },
+    }
+
+    provider_states = {
+        "openai": ai_providers["openai"]["state"],
+        "anthropic": ai_providers["anthropic"]["state"],
+        "openrouter": ai_providers["openrouter"]["state"],
+        "gmail": (
+            "verified"
+            if any(
+                a["provider"] == "gmail" and a["status"] == "connected" and a["has_credentials"]
+                for a in email_accounts_safe
+            )
+            else ("configured_unverified" if oauth["gmail"] == "configured" else "unconfigured")
+        ),
+        "outlook": (
+            "verified"
+            if any(
+                a["provider"] == "outlook" and a["status"] == "connected" and a["has_credentials"]
+                for a in email_accounts_safe
+            )
+            else ("configured_unverified" if oauth["outlook"] == "configured" else "unconfigured")
+        ),
+        "github": "configured_unverified" if eng_status["github"] == "configured" else "unconfigured",
+        "vercel": "configured_unverified" if eng_status["vercel"] == "configured" else "unconfigured",
     }
 
     return {
@@ -282,6 +365,8 @@ async def build_ops_readiness(tenant_id: UUID) -> dict[str, Any]:
             "unhealthy_count": sum(1 for a in ext_agents if a["connection_state"] == "unhealthy"),
         },
         "blocked_integrations": blocked,
+        "provider_states": provider_states,
+        "jobs": job_health,
         "required_founder_actions": founder_actions,
         "rotation_guidance": [
             (
