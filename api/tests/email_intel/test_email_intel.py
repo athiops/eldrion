@@ -170,7 +170,48 @@ async def test_email_intelligence_isolation_security_and_cross_dept_workflow(cli
     sent1 = (await client.post(f"/api/email/drafts/{draft['id']}/send")).json()
     sent2 = (await client.post(f"/api/email/drafts/{draft['id']}/send")).json()
     assert sent1["sent"] is True
+    assert sent1["transport"] == "local_test_simulator"
     assert sent2.get("duplicate_prevented") is True
+
+    # Gmail draft with env flag configured MUST NOT fake a sent message when live transport is absent.
+    gmail_acc = (
+        await client.post(
+            "/api/email/accounts",
+            json={"provider": "gmail", "address": "ops@eldrion.test", "display_name": "Eldrion Ops"},
+        )
+    ).json()
+    g_draft = (
+        await client.post(
+            "/api/email/drafts",
+            json={
+                "account_id": gmail_acc["id"],
+                "recipient": "buyer@enterprise.test",
+                "subject": "Honest send gate check",
+                "tone": "professional",
+            },
+        )
+    ).json()
+    g_sub = (await client.post(f"/api/email/drafts/{g_draft['id']}/submit-approval")).json()
+    await db.execute("UPDATE approvals SET status = 'approved' WHERE id = $1", UUID(g_sub["approval_id"]))
+    blocked_env = (await client.post(f"/api/email/drafts/{g_draft['id']}/send")).json()
+    assert blocked_env["sent"] is False
+    assert blocked_env["provider_status"] == "blocked_unconfigured"
+
+    # Even with GMAIL_CLIENT_ID set, absent real Gmail API transport must return transport_not_implemented.
+    import os
+
+    prev = os.environ.get("GMAIL_CLIENT_ID")
+    os.environ["GMAIL_CLIENT_ID"] = "test-client-id"
+    try:
+        honest_no_tx = (await client.post(f"/api/email/drafts/{g_draft['id']}/send")).json()
+        assert honest_no_tx["sent"] is False
+        assert honest_no_tx["status"] == "approved"
+        assert honest_no_tx["provider_status"] == "transport_not_implemented"
+    finally:
+        if prev is None:
+            os.environ.pop("GMAIL_CLIENT_ID", None)
+        else:
+            os.environ["GMAIL_CLIENT_ID"] = prev
 
     # 8. Follow-up tracker.
     due = (date.today() + timedelta(days=3)).isoformat()

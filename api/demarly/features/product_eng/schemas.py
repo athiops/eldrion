@@ -84,3 +84,9 @@ class ReleasePatch(BaseModel):
     security_reviewed: bool | None = None
     security_ref: str | None = None
     commit_sha: str | None = None
+
+
+class DeployReleaseIn(BaseModel):
+    confirm_manual_deploy: bool = False
+    deployment_url: str = Field(default="", max_length=500)
+    evidence_ref: str = Field(default="", max_length=500)

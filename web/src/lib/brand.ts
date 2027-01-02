@@ -8,6 +8,8 @@ export const SURFACES = {
   command: "Command",
   personal: "Personal",
   hq: "Eldrion HQ",
+  email: "Email",
+  engineering: "Engineering",
   desk: "Desk",
   agents: "Agents",
   agentMap: "Agent map",

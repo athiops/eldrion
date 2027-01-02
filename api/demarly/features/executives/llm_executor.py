@@ -11,11 +11,13 @@ Never returns hardcoded/fake executive responses. When no model provider is conf
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 from uuid import UUID
@@ -23,11 +25,84 @@ from uuid import UUID
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
+from demarly import secrets
 from demarly.features.orchestrator import settings as orch_settings
 from demarly.net import UnsafeUrlError, safe_client
 from demarly.safety import wrap_untrusted
 
 logger = logging.getLogger(__name__)
+
+_VERIFICATION_SECRET_KEY = "orchestrator/provider_verification"
+
+
+def config_fingerprint(base_url: str | None, model: str | None, api_key: str | None) -> str:
+    """Stable SHA-256 fingerprint of provider endpoint/model/credential (never stores raw key)."""
+    raw = f"{(base_url or '').strip().rstrip('/')}|{(model or '').strip()}|{api_key or ''}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+async def record_provider_verification(
+    tenant_id: UUID,
+    *,
+    base_url: str | None,
+    model: str | None,
+    api_key: str | None,
+    verified: bool,
+    status: str,
+    latency_ms: int | None = None,
+    error: str = "",
+    via_override: bool = False,
+) -> None:
+    """Persist real provider connectivity test state (clears live flag on config change)."""
+    if not base_url or not model:
+        return
+    payload = {
+        "fingerprint": config_fingerprint(base_url, model, api_key),
+        "verified": bool(verified and not via_override),
+        "via_override": bool(via_override),
+        "status": status,
+        "model": model,
+        "base_url": base_url.rstrip("/"),
+        "checked_at": datetime.now(UTC).isoformat(),
+        "latency_ms": latency_ms,
+        "error": error[:300],
+    }
+    await secrets.put_secret(tenant_id, _VERIFICATION_SECRET_KEY, json.dumps(payload))
+
+
+async def load_provider_verification(
+    tenant_id: UUID,
+    *,
+    base_url: str | None,
+    model: str | None,
+    api_key: str | None,
+) -> dict[str, Any]:
+    """Return persisted verification state only if it matches the active config fingerprint."""
+    if not base_url or not model:
+        return {"verified": False, "status": "unconfigured", "checked_at": None, "latency_ms": None, "error": ""}
+    raw = await secrets.get_secret(tenant_id, _VERIFICATION_SECRET_KEY)
+    if not raw:
+        return {"verified": False, "status": "unverified", "checked_at": None, "latency_ms": None, "error": ""}
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return {"verified": False, "status": "unverified", "checked_at": None, "latency_ms": None, "error": ""}
+    current_fp = config_fingerprint(base_url, model, api_key)
+    if data.get("fingerprint") != current_fp:
+        return {
+            "verified": False,
+            "status": "stale_config_changed",
+            "checked_at": None,
+            "latency_ms": None,
+            "error": "",
+        }
+    return {
+        "verified": bool(data.get("verified") and not data.get("via_override")),
+        "status": str(data.get("status") or "unverified"),
+        "checked_at": data.get("checked_at"),
+        "latency_ms": data.get("latency_ms"),
+        "error": str(data.get("error") or ""),
+    }
 
 DEFAULT_TIMEOUT_SECONDS = 45.0
 MAX_RETRY_AFTER_SECONDS = 5.0
@@ -334,16 +409,39 @@ async def test_provider_connection(
             }
         resp.raise_for_status()
         body = resp.json()
+        ok = isinstance(body, dict)
+        status_label = "ok" if ok else "invalid_response"
+        await record_provider_verification(
+            tenant_id,
+            base_url=base_url,
+            model=effective_model,
+            api_key=api_key,
+            verified=ok,
+            status=status_label,
+            latency_ms=latency_ms,
+            via_override=_TRANSPORT_OVERRIDE is not None,
+        )
         return {
-            "ok": isinstance(body, dict),
-            "status": "ok" if isinstance(body, dict) else "invalid_response",
+            "ok": ok,
+            "status": status_label,
             "http_status": resp.status_code,
             "provider": provider_label,
             "model": effective_model,
             "base_url": base_url,
             "latency_ms": latency_ms,
+            "via_override": _TRANSPORT_OVERRIDE is not None,
         }
     except (TimeoutError, httpx.TimeoutException) as exc:
+        await record_provider_verification(
+            tenant_id,
+            base_url=base_url,
+            model=effective_model,
+            api_key=api_key,
+            verified=False,
+            status="timeout",
+            error=str(exc)[:300],
+            via_override=_TRANSPORT_OVERRIDE is not None,
+        )
         return {
             "ok": False,
             "status": "timeout",
@@ -353,6 +451,16 @@ async def test_provider_connection(
         }
     except (httpx.HTTPError, UnsafeUrlError, ValueError) as exc:
         http_status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+        await record_provider_verification(
+            tenant_id,
+            base_url=base_url,
+            model=effective_model,
+            api_key=api_key,
+            verified=False,
+            status="provider_error",
+            error=str(exc)[:300],
+            via_override=_TRANSPORT_OVERRIDE is not None,
+        )
         return {
             "ok": False,
             "status": "provider_error",

@@ -12,6 +12,7 @@ from demarly.auth import Principal, current_principal
 from . import service
 from .schemas import (
     ArtifactCreate,
+    DeployReleaseIn,
     IssueCreate,
     IssuePatch,
     ProductCreate,
@@ -102,5 +103,17 @@ async def submit_release(release_id: UUID, principal: Owner) -> dict[str, Any]:
 
 
 @router.post("/releases/{release_id}/deploy")
-async def deploy_release(release_id: UUID, principal: Owner) -> dict[str, Any]:
-    return await service.deploy_release(principal.tenant_id, principal.user_id, release_id)
+async def deploy_release(
+    release_id: UUID,
+    principal: Owner,
+    body: DeployReleaseIn | None = None,
+) -> dict[str, Any]:
+    opts = body or DeployReleaseIn()
+    return await service.deploy_release(
+        principal.tenant_id,
+        principal.user_id,
+        release_id,
+        confirm_manual_deploy=opts.confirm_manual_deploy,
+        deployment_url=opts.deployment_url,
+        evidence_ref=opts.evidence_ref,
+    )

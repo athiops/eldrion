@@ -406,7 +406,8 @@ async def send_draft(tenant_id: UUID, user_id: UUID, draft_id: UUID) -> dict[str
             code="founder_approval_required",
         )
 
-    # Real Gmail/Outlook sending requires live OAuth credentials.
+    # Real Gmail/Outlook sending requires live OAuth credentials AND outbound API transport.
+    # Never fabricate a sent message ID or mark a draft sent without a real provider response.
     if draft["sending_provider"] in ("gmail", "outlook"):
         status = oauth_status()[draft["sending_provider"]]
         if status != "configured":
@@ -417,8 +418,18 @@ async def send_draft(tenant_id: UUID, user_id: UUID, draft_id: UUID) -> dict[str
                 "provider_status": "blocked_unconfigured",
                 "message": "Approved, but live OAuth provider credentials are not configured.",
             }
+        return {
+            **dict(draft),
+            "sent": False,
+            "status": "approved",
+            "provider_status": "transport_not_implemented",
+            "message": (
+                f"Approved, but live {draft['sending_provider']} outbound API transport is not yet connected. "
+                "Send externally and record the sent status manually, or wait for OAuth adapter activation."
+            ),
+        }
 
-    msg_id = f"sent_{uuid4().hex[:12]}"
+    msg_id = f"local_sim_{uuid4().hex[:12]}"
     updated = await db.fetchrow(
         """
         UPDATE email_drafts
@@ -460,9 +471,18 @@ async def send_draft(tenant_id: UUID, user_id: UUID, draft_id: UUID) -> dict[str
         action="email.draft.sent",
         entity_type="email_draft",
         entity_id=draft_id,
-        details={"sending_account": draft["sending_account"], "provider": draft["sending_provider"]},
+        details={
+            "sending_account": draft["sending_account"],
+            "provider": draft["sending_provider"],
+            "transport": "local_test_simulator",
+        },
     )
-    return {**dict(updated), "sent": True, "sending_account": draft["sending_account"]}
+    return {
+        **dict(updated),
+        "sent": True,
+        "sending_account": draft["sending_account"],
+        "transport": "local_test_simulator",
+    }
 
 
 async def create_followup(tenant_id: UUID, data: dict[str, Any]) -> dict[str, Any]:

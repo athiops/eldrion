@@ -1,7 +1,10 @@
 "use client";
+import Link from "next/link";
+
+import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import { Panel, PanelBody, PanelHeader, PanelTitle } from "@/components/ui/card";
 import { CodeBlock } from "@/components/ui/code-block";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusPill } from "@/components/ui/status-pill";
 import { ORCHESTRATOR_NAME } from "@/lib/brand";
@@ -95,6 +98,12 @@ function WorkspaceBody({ me }: { me: MeInfo }) {
           </dl>
           <div className="mt-3">
             <CodeBlock label="Public API address" code={me.public_api_url} />
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2 border-t border-rule pt-3">
+            <Link href="/agents" className={buttonVariants({ variant: "secondary", size: "sm" })}>Live ops readiness</Link>
+            <Link href="/email" className={buttonVariants({ variant: "secondary", size: "sm" })}>Email OAuth status</Link>
+            <Link href="/engineering" className={buttonVariants({ variant: "secondary", size: "sm" })}>Engineering integrations</Link>
+            <Link href="/command" className={buttonVariants({ variant: "secondary", size: "sm" })}>Command overview</Link>
           </div>
         </PanelBody>
       </Panel>

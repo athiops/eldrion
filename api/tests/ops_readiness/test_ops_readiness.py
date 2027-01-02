@@ -104,3 +104,42 @@ async def test_ops_readiness_zero_secret_leak_isolation_and_e2e_workforce_chain(
     after = (await client.get("/api/ops-readiness")).json()
     assert after["verification_matrix"]["live_external_agent_verified"] is False
     assert after["external_agents"]["total_registered"] >= 1
+
+    # Persisted LLM provider verification: respects fingerprint, rejects override, clears on config change.
+    from demarly.features.executives import llm_executor
+
+    await llm_executor.record_provider_verification(
+        company_id,
+        base_url="https://api.example.test/v1",
+        model="model-a",
+        api_key="k1",
+        verified=True,
+        status="ok",
+        via_override=True,
+    )
+    ov = await llm_executor.load_provider_verification(
+        company_id, base_url="https://api.example.test/v1", model="model-a", api_key="k1"
+    )
+    assert ov["verified"] is False
+
+    await llm_executor.record_provider_verification(
+        company_id,
+        base_url="https://api.example.test/v1",
+        model="model-a",
+        api_key="k1",
+        verified=True,
+        status="ok",
+        latency_ms=120,
+        via_override=False,
+    )
+    ok_ver = await llm_executor.load_provider_verification(
+        company_id, base_url="https://api.example.test/v1", model="model-a", api_key="k1"
+    )
+    assert ok_ver["verified"] is True
+    assert ok_ver["latency_ms"] == 120
+
+    stale = await llm_executor.load_provider_verification(
+        company_id, base_url="https://api.example.test/v1", model="model-b", api_key="k1"
+    )
+    assert stale["verified"] is False
+    assert stale["status"] == "stale_config_changed"

@@ -24,6 +24,19 @@ export const executivesApi = {
     api.post<{ ok: boolean; status: string; provider?: string; model?: string; error?: string; latency_ms?: number }>(
       "/executives/provider-test",
     ),
+  autonomyLevels: () =>
+    api.get<{ levels: Record<string, string>; mandatory_founder_categories: string[] }>(
+      "/executives/autonomy/levels",
+    ),
+  evaluateAutonomy: (body: {
+    executive_id?: string | null;
+    domain: string;
+    action_kind: string;
+    required_level: number;
+  }) => api.post<{ allowed: boolean; requires_founder_approval: boolean; reason: string; effective_level?: number }>(
+    "/executives/autonomy/evaluate",
+    body,
+  ),
   ceoPicture: () => api.get<CeoPicture>("/executives/ceo/picture"),
   generateCeoReport: (kind: "daily_brief" | "weekly_brief" | "ceo_consolidation") =>
     api.post<ExecutiveReportItem>("/executives/ceo/report", { kind }),

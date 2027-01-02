@@ -14,6 +14,7 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { isApiError } from "@/lib/api";
 
 import { executivesApi } from "./api";
+import { AutonomyPanel } from "./autonomy-panel";
 import { DecisionCenterPanel } from "./decision-center-panel";
 import { DeliverablesPanel } from "./deliverables-panel";
 import { DepartmentsOkrPanel } from "./departments-okr-panel";
@@ -115,6 +116,7 @@ export function ExecutiveOfficePanel() {
           Workforce &amp; Runs{alerts.data?.length ? ` (${alerts.data.length})` : ""}
         </TabsTab>
         <TabsTab value="deliverables">Deliverables &amp; Briefs</TabsTab>
+        <TabsTab value="autonomy">Autonomy</TabsTab>
         <TabsTab value="audit">Audit</TabsTab>
       </TabsList>
 
@@ -237,6 +239,10 @@ export function ExecutiveOfficePanel() {
 
       <TabsPanel value="deliverables">
         <DeliverablesPanel />
+      </TabsPanel>
+
+      <TabsPanel value="autonomy">
+        <AutonomyPanel />
       </TabsPanel>
 
       <TabsPanel value="audit">

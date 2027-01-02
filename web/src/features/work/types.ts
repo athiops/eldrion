@@ -2,7 +2,19 @@ export type ProjectKind = "project" | "product" | "initiative" | "research";
 export type ProjectStatus = "planned" | "active" | "paused" | "completed" | "archived";
 export type Priority = "low" | "medium" | "high" | "critical";
 export type TaskStatus = "todo" | "in_progress" | "blocked" | "review" | "done" | "cancelled";
+export type MilestoneStatus = "open" | "completed" | "cancelled";
 export type DailyKind = "focus" | "reminder" | "note" | "research" | "learning";
+
+export interface MilestoneItem {
+  id: string;
+  project_id: string;
+  title: string;
+  status: MilestoneStatus;
+  due_date: string | null;
+  position: number;
+  created_at: string;
+  updated_at: string;
+}
 
 export interface WorkOverview {
   active_projects: number;

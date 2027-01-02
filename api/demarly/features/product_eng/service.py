@@ -433,8 +433,21 @@ async def submit_release_for_approval(tenant_id: UUID, user_id: UUID, release_id
     return dict(updated)
 
 
-async def deploy_release(tenant_id: UUID, user_id: UUID, release_id: UUID) -> dict[str, Any]:
-    """Enforce test, security, AND founder-approval gates before marking release deployed."""
+async def deploy_release(
+    tenant_id: UUID,
+    user_id: UUID,
+    release_id: UUID,
+    *,
+    confirm_manual_deploy: bool = False,
+    deployment_url: str = "",
+    evidence_ref: str = "",
+) -> dict[str, Any]:
+    """Enforce test, security, AND founder-approval gates before marking release deployed.
+
+    Never fabricates an external GitHub/Vercel deployment. Without live deploy transport,
+    either returns `deployed=False` with `status='approved_awaiting_deploy'`, or requires
+    explicit `confirm_manual_deploy=True` recorded in the audit log.
+    """
     await exec_service._require_company_tenant(tenant_id)
     rel = await db.fetchrow("SELECT * FROM pe_releases WHERE tenant_id = $1 AND id = $2", tenant_id, release_id)
     if rel is None:
@@ -456,6 +469,25 @@ async def deploy_release(tenant_id: UUID, user_id: UUID, release_id: UUID) -> di
             f"Founder deployment approval not granted (status: {dec_status}).",
             code="founder_approval_required",
         )
+    external = integration_status()
+    if not confirm_manual_deploy:
+        ext_state = (
+            "transport_not_implemented"
+            if external["github"] == "configured" or external["vercel"] == "configured"
+            else "blocked_unconfigured"
+        )
+        return {
+            **dict(rel),
+            "deployed": False,
+            "status": "approved_awaiting_deploy",
+            "external_deploy_status": ext_state,
+            "external_deploy": external,
+            "message": (
+                "Founder approved this release, but no live GitHub/Vercel deploy transport ran. "
+                "Deploy via your authorized infrastructure and re-submit with confirm_manual_deploy=true "
+                "and deployment evidence to record it as deployed."
+            ),
+        }
     try:
         updated = await db.fetchrow(
             """
@@ -477,6 +509,17 @@ async def deploy_release(tenant_id: UUID, user_id: UUID, release_id: UUID) -> di
         action="pe.release.deployed",
         entity_type="release",
         entity_id=release_id,
-        details={"version": rel["version"], "commit_sha": rel["commit_sha"]},
+        details={
+            "version": rel["version"],
+            "commit_sha": rel["commit_sha"],
+            "deployment_mode": "manual_founder_confirmed",
+            "deployment_url": deployment_url.strip()[:500],
+            "evidence_ref": evidence_ref.strip()[:500],
+        },
     )
-    return {**dict(updated), "external_deploy": integration_status()}
+    return {
+        **dict(updated),
+        "deployed": True,
+        "deployment_mode": "manual_founder_confirmed",
+        "external_deploy": external,
+    }

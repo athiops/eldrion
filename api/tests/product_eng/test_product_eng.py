@@ -137,9 +137,25 @@ async def test_product_engineering_end_to_end_local_git_and_release_gates(client
         f"/api/executives/decisions/{pending['decision_id']}/decide",
         json={"decision": "approved", "founder_rationale": "Tests and security review verified."},
     )
-    deployed = await client.post(f"/api/engineering/releases/{rel['id']}/deploy")
+    # Without external deploy transport or explicit manual confirmation, never fabricate deployment!
+    awaiting = await client.post(f"/api/engineering/releases/{rel['id']}/deploy")
+    assert awaiting.status_code == 200
+    assert awaiting.json()["deployed"] is False
+    assert awaiting.json()["status"] == "approved_awaiting_deploy"
+
+    # Explicit founder manual deployment confirmation records mode and evidence cleanly.
+    deployed = await client.post(
+        f"/api/engineering/releases/{rel['id']}/deploy",
+        json={
+            "confirm_manual_deploy": True,
+            "deployment_url": "https://app.eldrion.example",
+            "evidence_ref": f"manual:{sha[:8]}",
+        },
+    )
     assert deployed.status_code == 200
+    assert deployed.json()["deployed"] is True
     assert deployed.json()["status"] == "deployed"
+    assert deployed.json()["deployment_mode"] == "manual_founder_confirmed"
 
     # Security finding tracking.
     issue = (

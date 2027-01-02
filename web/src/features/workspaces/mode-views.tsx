@@ -304,8 +304,11 @@ export function CommandView() {
             </PanelHeader>
             <PanelBody className="flex flex-wrap gap-2">
               <Link href="/hq" className={buttonVariants({ variant: "secondary", size: "sm" })}>Executive Office</Link>
+              <Link href="/growth" className={buttonVariants({ variant: "secondary", size: "sm" })}>Growth &amp; revenue</Link>
+              <Link href="/engineering" className={buttonVariants({ variant: "secondary", size: "sm" })}>Product engineering</Link>
+              <Link href="/email" className={buttonVariants({ variant: "secondary", size: "sm" })}>Email intelligence</Link>
               <Link href="/desk" className={buttonVariants({ variant: "secondary", size: "sm" })}>Desk</Link>
-              <Link href="/agents" className={buttonVariants({ variant: "secondary", size: "sm" })}>Agents</Link>
+              <Link href="/agents" className={buttonVariants({ variant: "secondary", size: "sm" })}>Agents &amp; readiness</Link>
               <Link href="/connectors" className={buttonVariants({ variant: "secondary", size: "sm" })}>Connectors &amp; approvals</Link>
               <Link href="/knowledge" className={buttonVariants({ variant: "secondary", size: "sm" })}>Knowledge</Link>
               <Link href="/settings" className={buttonVariants({ variant: "secondary", size: "sm" })}>Settings</Link>
@@ -405,17 +408,19 @@ function PolicyTable({
 
 const PLANNED_MODULES: Record<WorkspaceKind, Array<{ title: string; phase: string; summary: string }>> = {
   personal: [
-    { title: "My Day & priorities", phase: "Phase 1", summary: "Daily focus, reminders, and planning isolated to your personal tenant." },
-    { title: "Personal projects & goals", phase: "Phase 1", summary: "Track private initiatives and milestones." },
-    { title: "Research Lab & Learning Center", phase: "Phase 1–2", summary: "Papers, technical reading, and private knowledge synthesis." },
-    { title: "Scoped personal intelligence", phase: "Phase 2", summary: "Personal memory isolated from Eldrion company agents." },
+    { title: "My Day & priorities", phase: "Active", summary: "Daily focus, reminders, and planning isolated to your personal tenant." },
+    { title: "Personal projects & milestones", phase: "Active", summary: "Track private initiatives, milestones, tasks, and dependencies." },
+    { title: "Research Lab & Learning Center", phase: "Active", summary: "Papers, technical reading, and private knowledge synthesis." },
+    { title: "Personal email intelligence", phase: "Active (OAuth blocked)", summary: "Isolated personal inbox, triage, reply drafting, and follow-ups under /email." },
+    { title: "Scoped personal intelligence", phase: "Active", summary: "Personal memory isolated from Eldrion company agents with explicit sharing." },
   ],
   company: [
-    { title: "AI Executive Office (9 roles)", phase: "Phase 3", summary: "AI CEO, COO, CTO, CMO, CFO, CPO, CRO, CSO, and CHRO with bounded coordination." },
-    { title: "Department management & OKRs", phase: "Phase 3", summary: "9 Eldrion departments with executive owners, objectives, and metrics." },
-    { title: "Founder Decision Center", phase: "Phase 3", summary: "Structured executive proposals extending the existing approval engine." },
-    { title: "Engineering Hub (GitHub & Vercel)", phase: "Phase 5", summary: "Read-only repository, PR, CI/CD, and deployment monitoring." },
-    { title: "Finance, Marketing & Sales", phase: "Phase 5", summary: "Manual financial ledger, budgets, campaigns, and pipeline analytics." },
+    { title: "AI Executive Office (9 roles)", phase: "Active", summary: "AI CEO, COO, CTO, CMO, CFO, CPO, CRO, CSO, and CHRO with bounded coordination and autonomy gates." },
+    { title: "Department management & OKRs", phase: "Active", summary: "9 Eldrion departments with executive owners, objectives, evidence, and history." },
+    { title: "Growth & Revenue Engine", phase: "Active", summary: "Prospect intelligence, proposals, quotations, pipeline, and separated actual revenue ledger under /growth." },
+    { title: "Product Engineering & Innovation", phase: "Active", summary: "Product lifecycle, PRDs/ADRs, issues, releases, and approval-gated deploys under /engineering." },
+    { title: "Company email intelligence", phase: "Active (OAuth blocked)", summary: "Isolated Eldrion inbox, escalation to Growth, and founder-approved sending under /email." },
+    { title: "External agents & live ops readiness", phase: "Active (creds blocked)", summary: "10-provider matrix, replay protection, revocation, and live readiness tracking under /agents." },
   ],
 };
 
@@ -608,8 +613,8 @@ export function WorkspaceModeView({ kind }: { kind: WorkspaceKind }) {
             <TabsPanel value="roadmap" className="pt-5">
               <Panel>
                 <PanelHeader>
-                  <PanelTitle>Evolution roadmap</PanelTitle>
-                  <Badge variant="neutral">Phase 1 active</Badge>
+                  <PanelTitle>Platform capabilities</PanelTitle>
+                  <Badge variant="strong">Phases 0–7 active</Badge>
                 </PanelHeader>
                 <PanelBody className="grid gap-3 md:grid-cols-2">
                   {PLANNED_MODULES[kind].map((mod) => (

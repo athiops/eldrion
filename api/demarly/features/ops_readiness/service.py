@@ -18,6 +18,7 @@ from uuid import UUID
 
 from demarly import db
 from demarly.features.email_intel import service as email_service
+from demarly.features.executives import llm_executor
 from demarly.features.external_agents import service as ext_service
 from demarly.features.orchestrator import settings as orch_settings
 
@@ -42,7 +43,20 @@ async def build_ops_readiness(tenant_id: UUID) -> dict[str, Any]:
     """Build real-time operational readiness report without exposing any credentials."""
     config, source = await orch_settings.load(tenant_id)
     llm_configured = bool(config.base_url and config.model)
-    llm_status = "configured_unverified" if llm_configured else "blocked_unconfigured"
+    raw_api_key = config.api_key.get_secret_value() if config.api_key else None
+    llm_ver = await llm_executor.load_provider_verification(
+        tenant_id,
+        base_url=config.base_url,
+        model=config.model,
+        api_key=raw_api_key,
+    )
+    llm_verified = bool(llm_configured and llm_ver["verified"])
+    if not llm_configured:
+        llm_status = "blocked_unconfigured"
+    elif llm_verified:
+        llm_status = "verified_live"
+    else:
+        llm_status = "configured_unverified"
 
     # Real token/cost aggregates from existing exec_coordination_runs/steps (company workspaces only).
     tenant_kind = await db.fetchval("SELECT kind FROM tenants WHERE id = $1", tenant_id)
@@ -201,7 +215,7 @@ async def build_ops_readiness(tenant_id: UUID) -> dict[str, Any]:
         "verification_matrix": {
             "automated_tests": "pass_in_ci_or_pytest",
             "mocked_execution": "supported_isolated_only",
-            "live_llm_verified": False,
+            "live_llm_verified": llm_verified,
             "live_email_verified": live_email_connected,
             "live_external_agent_verified": live_external_connected,
         },
@@ -211,6 +225,7 @@ async def build_ops_readiness(tenant_id: UUID) -> dict[str, Any]:
             "configured": llm_configured,
             "model": config.model if llm_configured else None,
             "has_api_key": bool(config.api_key),
+            "verification": llm_ver,
             "usage": llm_usage,
         },
         "email": {

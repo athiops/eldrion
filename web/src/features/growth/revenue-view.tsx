@@ -19,6 +19,7 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { api, isApiError } from "@/lib/api";
 
 import { AcquisitionTab } from "./acquisition-tab";
+import { GrowthOperationsTab } from "./operations-tab";
 import { ProspectIntelligenceTab } from "./prospect-intelligence-tab";
 import { SalesExecutionTab } from "./sales-execution-tab";
 
@@ -198,6 +199,7 @@ export function GrowthRevenueView() {
           <TabsTab value="pipeline">Prospects &amp; Pipeline</TabsTab>
           <TabsTab value="outreach">Outreach &amp; Approvals</TabsTab>
           <TabsTab value="retention">Retention</TabsTab>
+          <TabsTab value="operations">Operations &amp; Ledger</TabsTab>
         </TabsList>
 
         <TabsPanel value="brief" className="flex flex-col gap-4">
@@ -478,6 +480,10 @@ export function GrowthRevenueView() {
               )}
             </PanelBody>
           </Panel>
+        </TabsPanel>
+
+        <TabsPanel value="operations">
+          <GrowthOperationsTab />
         </TabsPanel>
       </Tabs>
     </Page>
