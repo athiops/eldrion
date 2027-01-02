@@ -27,3 +27,24 @@
 
 ## 5. Security Headers
 Enforced by `RequestContextMiddleware` (`api/demarly/main.py`) and `web/next.config.ts`: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Cache-Control: no-store` (API), HSTS on HTTPS, and strict CSP (`frame-ancestors 'none'; object-src 'none'`).
+
+## 6. Tracked Upstream Dependency Risks
+
+| Package | Version | Advisory | Scope | Upstream Fix | Status |
+|---|---|---|---|---|---|
+| `pillow` | `13.0.0` | `CVE-2026-137940` / `GHSA-rr9w-vmjp-9cg9` (`CWE-190`, `MODERATE`, CVSS 4.0) | Production, transitive (`demarly` → `markitdown 0.1.9` → `pdfplumber 0.11.11` / `python-pptx 1.0.2` → `pillow 13.0.0`) | **None yet** (`fix_versions: []`; `13.0.0` is latest on PyPI, all versions `<=13.0.0` affected) | Open / unpatched — **not fixed** |
+| `ws` (Cloudflare kit) | Override `8.23.4` (upstream pin `8.23.1`) | `GHSA-rx28-c24h-x234`, `GHSA-w7p6-25gg-jppr`, `GHSA-8862-65x6-997w`, `GHSA-25qv-j4h4-x525` (`HIGH`) | Dev/deploy CLI only (`wrangler 4.176.0` → `miniflare 5.20261216.0` → `ws 8.23.1`; not bundled into `worker.ts`) | `wrangler 4.177.0` / `miniflare 5.20261217.1` still hard-pin `ws 8.23.1` | Mitigated via `overrides.ws = "8.23.4"` in `deploy/cloudflare/package.json` |
+
+### Pillow `CVE-2026-137940` Risk Record
+- **Impact:** Integer overflow in `PIL.ImageMath` (`DIV_I` / `MOD_I`, `src/_imagingmath.c`) when dividing or taking modulo of `INT32_MIN` by `-1` on a signed 32-bit mode-`I` image (e.g. crafted TIFF), raising `SIGFPE`.
+- **Why not downgraded / removed:** All Pillow versions `0` through `13.0.0` are affected; removing `markitdown[pdf,pptx]` extras would break supported knowledge document ingestion in `api/demarly/features/knowledge/jobs.py`.
+- **Current reachability:** `api/demarly/features/knowledge/jobs.py` uses `MarkItDown`'s `PdfConverter` and `PptxConverter` with `keep_data_uris=False` and `max_expanded_bytes` zip-bomb checks. Static inspection found zero imports or calls to `PIL.ImageMath` across `api/demarly`, `markitdown`, `pdfplumber`, `python-pptx`, `magika`, and `onnxruntime` (`pdfplumber` uses `PIL.Image`/`ImageDraw`; `python-pptx` uses `PIL.Image`/`ImageFont`). This reduces immediate exploitability but does **not** constitute a fix.
+- **Upstream monitoring:** Watch PyPI (`pillow > 13.0.0`), GitHub Advisory `GHSA-rr9w-vmjp-9cg9`, and `uvx pip-audit` output for a published fix version (e.g. `13.0.1` / `13.1.0` / `14.0.0`). Reassess and update `api/uv.lock` once a patched release is published.
+- **Post-patch regression test plan:**
+  1. Confirm `uv lock --check` and `uvx pip-audit` report zero vulnerabilities for `pillow`.
+  2. Run `api/tests/knowledge/` ingestion tests covering PDF, PPTX, DOCX, and XLSX conversion (including zip-bomb and `keep_data_uris=False` checks).
+  3. Run a targeted Python regression test verifying `PIL.ImageMath` handles `(INT32_MIN, -1)` divide/modulo without crashing the process (raises a handled Python exception instead of `SIGFPE`, or matches upstream's documented fix behavior).
+  4. Re-run `uv run ruff check` and full `uv run pytest`.
+
+### Cloudflare `ws` Override Removal Criteria
+- Remove `"overrides": { "ws": "8.23.4" }` from `deploy/cloudflare/package.json` once an upgraded `wrangler` v4 release depends on a `miniflare` version pinning `ws >= 8.23.4`, then re-run `npm audit` and `npm run deploy:check`.
