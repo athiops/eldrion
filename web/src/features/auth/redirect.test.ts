@@ -9,8 +9,13 @@ describe("loginDestination", () => {
     );
   });
 
+  it("keeps /desk directly accessible as a post-login destination", () => {
+    expect(loginDestination("/desk")).toBe("/desk");
+    expect(loginDestination("/desk?thread=thr_1")).toBe("/desk?thread=thr_1");
+  });
+
   it.each([undefined, "https://example.test", "//example.test", "/\\[", "/\\example.test", "/.//example.test", "/login/"])(
-    "uses Desk for an invalid destination %s",
-    (next) => expect(loginDestination(next)).toBe("/desk"),
+    "uses Command for an invalid destination %s",
+    (next) => expect(loginDestination(next)).toBe("/command"),
   );
 });

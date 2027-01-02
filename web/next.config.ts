@@ -15,7 +15,7 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: appRoot,
   poweredByHeader: false,
   async redirects() {
-    return [{ source: "/", destination: "/desk", permanent: false }];
+    return [{ source: "/", destination: "/command", permanent: false }];
   },
   async headers() {
     return [
