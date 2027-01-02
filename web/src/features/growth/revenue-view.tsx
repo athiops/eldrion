@@ -190,16 +190,16 @@ export function GrowthRevenueView() {
       {msg ? <Notice tone="success" title="Updated">{msg}</Notice> : null}
 
       <Tabs defaultValue="brief" className="mt-4 flex flex-col gap-4">
-        <TabsList>
+        <TabsList className="gap-4">
           <TabsTab value="brief">Revenue Brief</TabsTab>
-          <TabsTab value="offers">Offers &amp; Margin</TabsTab>
+          <TabsTab value="offers">Offers</TabsTab>
           <TabsTab value="intel">Prospect Intelligence</TabsTab>
-          <TabsTab value="acquisition">Acquisition &amp; Delivery</TabsTab>
-          <TabsTab value="sales">Sales Execution</TabsTab>
-          <TabsTab value="pipeline">Prospects &amp; Pipeline</TabsTab>
-          <TabsTab value="outreach">Outreach &amp; Approvals</TabsTab>
+          <TabsTab value="acquisition">Acquisition</TabsTab>
+          <TabsTab value="sales">Sales</TabsTab>
+          <TabsTab value="pipeline">Pipeline</TabsTab>
+          <TabsTab value="outreach">Outreach</TabsTab>
           <TabsTab value="retention">Retention</TabsTab>
-          <TabsTab value="operations">Operations &amp; Ledger</TabsTab>
+          <TabsTab value="operations">Ledger &amp; Ops</TabsTab>
         </TabsList>
 
         <TabsPanel value="brief" className="flex flex-col gap-4">
