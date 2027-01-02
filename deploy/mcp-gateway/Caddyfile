@@ -1,0 +1,50 @@
+# Eldrion — MCP-Only Public Gateway (Caddyfile)
+#
+# Exposes ONLY the OAuth-authenticated MCP gateway endpoints to ChatGPT (or other approved
+# OAuth MCP clients). Every other path — including the entire web UI, /api/*, /login, /settings,
+# /docs, /redoc, and /openapi.json — returns 404 at the edge and never leaves loopback.
+#
+# Replace mcp.example.com with your real HTTPS domain (or run behind a Cloudflare Named Tunnel
+# using cloudflared-ingress.example.yml with auto_https off).
+
+mcp.example.com {
+	# 1. MCP Streamable HTTP endpoint (per-link OAuth/token authenticated inside FastAPI)
+	@mcp path /mcp/l/*
+	handle @mcp {
+		reverse_proxy 127.0.0.1:8100 {
+			header_up Host {http.request.host}
+			header_up -X-Forwarded-For
+			header_up -X-Demarly-Client-IP
+			flush_interval -1
+		}
+	}
+
+	# 2. OAuth 2.1 discovery metadata (RFC 9728 / RFC 8414)
+	@well_known {
+		method GET HEAD OPTIONS
+		path /.well-known/oauth-authorization-server /.well-known/oauth-protected-resource/*
+	}
+	handle @well_known {
+		reverse_proxy 127.0.0.1:8100 {
+			header_up Host {http.request.host}
+			header_up -X-Forwarded-For
+			header_up -X-Demarly-Client-IP
+		}
+	}
+
+	# 3. OAuth 2.1 public endpoints (PKCE S256 required; authorize redirects owner to localhost UI)
+	@oauth_public path /oauth/register /oauth/authorize /oauth/token /oauth/revoke
+	handle @oauth_public {
+		reverse_proxy 127.0.0.1:8100 {
+			header_up Host {http.request.host}
+			header_up -X-Forwarded-For
+			header_up -X-Demarly-Client-IP
+		}
+	}
+
+	# Fail closed: block /, /api/*, /login, /command, /personal, /hq, /growth, /engineering,
+	# /email, /desk, /agents, /connectors, /knowledge, /settings, /docs, /openapi.json, etc.
+	handle {
+		respond "Not found" 404
+	}
+}

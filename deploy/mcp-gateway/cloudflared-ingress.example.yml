@@ -1,0 +1,42 @@
+# Eldrion — MCP-Only Cloudflare Named Tunnel Ingress Rules (Example)
+#
+# Use this with a Cloudflare Named Tunnel (Zero Trust dashboard or `cloudflared tunnel run`).
+# NEVER expose the full Eldrion API (`/api/*`) or web cockpit (`/*`) on the public hostname.
+#
+# Replace `<TUNNEL_ID>` and `mcp.example.com` with your own values.
+# Keep credentials outside Git.
+
+tunnel: <TUNNEL_ID>
+credentials-file: <PATH_TO_TUNNEL_CREDENTIALS_JSON>
+
+ingress:
+  # 1. MCP Streamable HTTP endpoint (authenticated per link via OAuth 2.1 or scoped bearer token)
+  - hostname: mcp.example.com
+    path: ^/mcp/l/[^/]+$
+    service: http://127.0.0.1:8100
+
+  # 2. RFC 9728 Protected Resource Metadata (both prefix and suffix forms)
+  - hostname: mcp.example.com
+    path: ^/\.well-known/oauth-protected-resource/mcp/l/[^/]+$
+    service: http://127.0.0.1:8100
+  - hostname: mcp.example.com
+    path: ^/mcp/l/[^/]+/\.well-known/oauth-protected-resource$
+    service: http://127.0.0.1:8100
+
+  # 3. RFC 8414 Authorization Server Metadata
+  - hostname: mcp.example.com
+    path: ^/\.well-known/oauth-authorization-server$
+    service: http://127.0.0.1:8100
+
+  # 4. Public OAuth 2.1 endpoints (PKCE S256 mandatory; consent happens on private localhost UI)
+  - hostname: mcp.example.com
+    path: ^/oauth/(register|authorize|token|revoke)$
+    service: http://127.0.0.1:8100
+
+  # Optional: enable ONLY if you explicitly want ChatGPT citations to open /kb/l/* links externally.
+  # - hostname: mcp.example.com
+  #   path: ^/kb/l/
+  #   service: http://127.0.0.1:8100
+
+  # Fail closed: EVERYTHING else (/, /api/*, /login, /settings, /docs, etc.) returns 404.
+  - service: http_status:404
